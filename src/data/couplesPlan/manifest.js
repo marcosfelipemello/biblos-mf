@@ -347,7 +347,11 @@ export function loadPhase(id, track = DEFAULT_TRACK) {
   if (!cache.has(key)) {
     const phase = PHASES.find((p) => p.id === id);
     if (!phase) return Promise.reject(new Error(`Fase inexistente: ${id}`));
-    cache.set(key, mesclar(phase, track));
+    const promise = mesclar(phase, track).catch((err) => {
+      cache.delete(key);
+      throw err;
+    });
+    cache.set(key, promise);
   }
   return cache.get(key);
 }

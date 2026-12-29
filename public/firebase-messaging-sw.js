@@ -18,8 +18,21 @@ firebase.initializeApp({
 
 const messaging = firebase.messaging();
 
+function destinoDaNotificacao(dados) {
+  const tipo = dados?.tipo || "";
+  if (tipo === "pao-diario") return "/?destino=manna";
+  if (tipo === "casal-concluiu" || tipo === "casal-do-dia")
+    return "/?destino=casais";
+  if (tipo === "salvacao-do-dia") return "/?destino=salvacao-30";
+  if (tipo === "plano-parado" && dados?.planId) {
+    return `/?destino=plano&planId=${encodeURIComponent(dados.planId)}`;
+  }
+  return "/";
+}
+
 // O servidor manda SÓ dados (sem o bloco `notification`), de propósito: assim
-// quem desenha o aviso é só este arquivo, uma vez. Ver netlify/lib/push.js.
+// quem desenha o aviso é só este arquivo, uma vez. Retornar a Promise mantém o
+// service worker vivo até o aviso ser exibido.
 messaging.onBackgroundMessage((payload) => {
   const dados = payload.data || {};
   const title = dados.title || "Biblos";
@@ -27,27 +40,34 @@ messaging.onBackgroundMessage((payload) => {
     body: dados.body || "",
     icon: "/pwa-192x192.png",
     badge: "/pwa-192x192.png",
-    // Aviso do mesmo tipo substitui o anterior em vez de empilhar.
     tag: dados.tipo || "biblos",
     data: dados,
   };
 
-  self.registration.showNotification(title, options);
+  return self.registration.showNotification(title, options);
 });
 
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
+  const destino = destinoDaNotificacao(event.notification.data);
+  const urlCompleta = new URL(destino, self.location.origin).href;
+
   event.waitUntil(
     clients
       .matchAll({ type: "window", includeUncontrolled: true })
       .then((clientList) => {
         for (const client of clientList) {
-          if (client.url && "focus" in client) {
-            return client.focus();
+          if (client.url && client.url.startsWith(self.location.origin)) {
+            if ("navigate" in client && destino !== "/") {
+              return client.navigate(urlCompleta).then((c) => c?.focus());
+            }
+            if ("focus" in client) {
+              return client.focus();
+            }
           }
         }
         if (clients.openWindow) {
-          return clients.openWindow("/");
+          return clients.openWindow(urlCompleta);
         }
       })
   );

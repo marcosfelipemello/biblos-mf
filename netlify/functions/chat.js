@@ -1,8 +1,10 @@
 // Proxy do Discípulo Biblos. O token do Groq fica aqui no servidor e nunca
 // chega ao navegador.
+import { extrairUidDoHeader } from "../lib/auth.js";
+
 const GROQ_URL = "https://api.groq.com/openai/v1/chat/completions";
 
-const MAX_BODY_BYTES = 8 * 1024;
+const MAX_BODY_BYTES = 48 * 1024;
 const MAX_MESSAGES = 30;
 const MAX_CHARS_PER_MESSAGE = 4000;
 const GROQ_TIMEOUT_MS = 20000;
@@ -19,18 +21,18 @@ const clientIp = (event) => {
   return header.split(",")[0].trim() || "desconhecido";
 };
 
-const isRateLimited = (ip) => {
+const isRateLimited = (key) => {
   const now = Date.now();
-  const recent = (hits.get(ip) || []).filter((t) => now - t < RATE_WINDOW_MS);
+  const recent = (hits.get(key) || []).filter((t) => now - t < RATE_WINDOW_MS);
   if (recent.length >= RATE_MAX_REQUESTS) {
-    hits.set(ip, recent);
+    hits.set(key, recent);
     return true;
   }
   recent.push(now);
-  hits.set(ip, recent);
+  hits.set(key, recent);
   if (hits.size > 5000) {
-    for (const [key, times] of hits) {
-      if (!times.some((t) => now - t < RATE_WINDOW_MS)) hits.delete(key);
+    for (const [k, times] of hits) {
+      if (!times.some((t) => now - t < RATE_WINDOW_MS)) hits.delete(k);
     }
   }
   return false;
@@ -60,12 +62,18 @@ export const handler = async (event) => {
     });
   }
 
+  // Exige sessão válida no Firebase (Google ou visitante autenticado)
+  const { uid, erro } = await extrairUidDoHeader(event);
+  if (!uid) {
+    return json(401, { error: erro || "Autenticação necessária." });
+  }
+
   const body = event.body || "";
-  if (body.length > MAX_BODY_BYTES) {
+  if (Buffer.byteLength(body, "utf8") > MAX_BODY_BYTES) {
     return json(413, { error: "Requisição grande demais." });
   }
 
-  if (isRateLimited(clientIp(event))) {
+  if (isRateLimited(`uid:${uid}`) || isRateLimited(`ip:${clientIp(event)}`)) {
     return json(429, {
       error: "Muitas mensagens em pouco tempo. Aguarde um instante.",
     });
@@ -87,10 +95,19 @@ export const handler = async (event) => {
   }
 
   // Só repassa o que a API espera — ignora qualquer campo extra do cliente.
-  const history = messages.slice(-20).map((m) => ({
-    role: m.role === "user" ? "user" : "assistant",
-    content: String(m.text ?? m.content ?? "").slice(0, MAX_CHARS_PER_MESSAGE),
-  }));
+  const history = messages
+    .slice(-20)
+    .map((m) => ({
+      role: m?.role === "user" ? "user" : "assistant",
+      content: String(m?.text ?? m?.content ?? "")
+        .trim()
+        .slice(0, MAX_CHARS_PER_MESSAGE),
+    }))
+    .filter((m) => m.content.length > 0);
+
+  if (history.length === 0) {
+    return json(400, { error: "Nenhuma mensagem válida enviada." });
+  }
 
   try {
     const res = await fetch(GROQ_URL, {

@@ -103,10 +103,12 @@ export default function BibleReader({
   onScrollComplete,
   lenis,
   isHeaderVisible = true,
+  isActive = true,
 }) {
   const { user } = useAuth();
-  const { getChapter, loading } = useBibleApi();
+  const { getChapter, loading, error: chapterError } = useBibleApi();
   const [verses, setVerses] = useState([]);
+  const [retryCount, setRetryCount] = useState(0);
   const [showBookSelector, setShowBookSelector] = useState(false);
 
   // Desktop testament state
@@ -120,22 +122,43 @@ export default function BibleReader({
   }, [currentBook]);
 
   // Chapter/Verse Selector State
-  // Leitura em tela cheia (só computador): esconde as barras laterais e pede tela cheia ao navegador
+  // Leitura em tela cheia (só computador): esconde as barras laterais e pede tela cheia ao navegador.
+  // Só permanece ativa enquanto a aba Bíblia está visível (BibleReader fica montado em background).
   const [telaCheia, setTelaCheia] = useState(false);
+  const telaCheiaAtiva = telaCheia && isActive;
+
   useEffect(() => {
-    document.documentElement.classList.toggle("leitura-cheia", telaCheia);
-    if (!telaCheia) return;
-    const sair = () => { if (!document.fullscreenElement) setTelaCheia(false); };
+    document.documentElement.classList.toggle("leitura-cheia", telaCheiaAtiva);
+    if (!telaCheiaAtiva) {
+      if (document.fullscreenElement) {
+        document.exitFullscreen?.().catch(() => {});
+      }
+      return;
+    }
+    const sair = () => {
+      if (!document.fullscreenElement) setTelaCheia(false);
+    };
     document.addEventListener("fullscreenchange", sair);
     return () => {
       document.removeEventListener("fullscreenchange", sair);
       document.documentElement.classList.remove("leitura-cheia");
     };
-  }, [telaCheia]);
-  useEffect(() => () => { if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {}); }, []);
+  }, [telaCheiaAtiva]);
+
+  useEffect(
+    () => () => {
+      if (document.fullscreenElement) {
+        document.exitFullscreen?.().catch(() => {});
+      }
+    },
+    []
+  );
+
   const alternarTelaCheia = () => {
-    if (telaCheia) {
-      if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
+    if (telaCheiaAtiva) {
+      if (document.fullscreenElement) {
+        document.exitFullscreen?.().catch(() => {});
+      }
       setTelaCheia(false);
     } else {
       document.documentElement.requestFullscreen?.().catch(() => {});
@@ -160,21 +183,27 @@ export default function BibleReader({
   const chapter = currentChapter;
 
   useEffect(() => {
+    let active = true;
     const loadChapter = async () => {
       setVerses([]); // Clear verses to avoid stale content
       const data = await getChapter(book, chapter);
-      setVerses(data);
+      if (active) setVerses(data);
     };
     loadChapter();
-  }, [book, chapter, getChapter]);
+    return () => {
+      active = false;
+    };
+  }, [book, chapter, getChapter, retryCount]);
 
   // Track previous location
   const lastLocation = React.useRef({ book: null, chapter: null });
   const colunaRef = React.useRef(null);
-  const didRestore = React.useRef(false);
 
   React.useLayoutEffect(() => {
     if (loading || verses.length === 0) return;
+
+    let intervalId = null;
+    let timeoutId = null;
 
     if (scrollContainerRef && scrollContainerRef.current) {
       // BRANCH 1: TARGET VERSE (High Priority)
@@ -196,7 +225,7 @@ export default function BibleReader({
               { duration: 2000 }
             );
 
-            setTimeout(() => {
+            timeoutId = setTimeout(() => {
               if (onScrollComplete) onScrollComplete();
             }, 500);
             return true;
@@ -205,10 +234,11 @@ export default function BibleReader({
         };
 
         if (!tryScroll()) {
-          const interval = setInterval(() => {
+          intervalId = setInterval(() => {
             attempts++;
             if (tryScroll() || attempts >= maxAttempts) {
-              clearInterval(interval);
+              clearInterval(intervalId);
+              intervalId = null;
               if (attempts >= maxAttempts) {
                 if (onScrollComplete) onScrollComplete();
               }
@@ -217,25 +247,38 @@ export default function BibleReader({
         }
 
         lastLocation.current = { book, chapter };
-        return;
-      }
+      } else {
+        // BRANCH 2: CHAPTER CHANGE
+        const isNewBookOrChapter =
+          lastLocation.current.book !== book ||
+          lastLocation.current.chapter !== chapter;
 
-      // BRANCH 2: CHAPTER CHANGE
-      const isNewBookOrChapter =
-        lastLocation.current.book !== book ||
-        lastLocation.current.chapter !== chapter;
-
-      if (isNewBookOrChapter) {
-        if (lenis) {
-          lenis.scrollTo(0, { immediate: true });
-        } else {
-          scrollContainerRef.current.scrollTop = 0;
+        if (isNewBookOrChapter) {
+          if (lenis) {
+            lenis.scrollTo(0, { immediate: true });
+          } else {
+            scrollContainerRef.current.scrollTop = 0;
+          }
+          if (colunaRef.current) colunaRef.current.scrollTop = 0; // computador: a leitura rola aqui
+          lastLocation.current = { book, chapter };
         }
-        if (colunaRef.current) colunaRef.current.scrollTop = 0; // computador: a leitura rola aqui
-        lastLocation.current = { book, chapter };
       }
     }
-  }, [loading, verses, targetVerse, onScrollComplete, book, chapter, lenis]);
+
+    return () => {
+      if (intervalId) clearInterval(intervalId);
+      if (timeoutId) clearTimeout(timeoutId);
+    };
+  }, [
+    loading,
+    verses,
+    targetVerse,
+    onScrollComplete,
+    book,
+    chapter,
+    lenis,
+    scrollContainerRef,
+  ]);
 
   const lastChapter = BIBLE_CHAPTER_COUNTS[book] || Infinity;
   const isLastChapter = chapter >= lastChapter;
@@ -305,7 +348,6 @@ export default function BibleReader({
               onClick={() => {
                 setCurrentBook(b);
                 setCurrentChapter(1);
-                didRestore.current = false;
               }}
               className={`w-full text-left px-3 py-2 rounded-xl text-xs font-semibold flex items-center justify-between transition-all cursor-pointer ${
                 book === b
@@ -358,11 +400,11 @@ export default function BibleReader({
         {/* Botão de tela cheia (só computador) */}
         <button
           onClick={alternarTelaCheia}
-          title={telaCheia ? "Sair da tela cheia (Esc)" : "Ler em tela cheia"}
+          title={telaCheiaAtiva ? "Sair da tela cheia (Esc)" : "Ler em tela cheia"}
           className="hidden lg:flex fixed top-5 right-6 z-50 items-center gap-2 px-4 py-2.5 rounded-full bg-amber-500 hover:bg-amber-600 text-white text-sm font-bold shadow-lg shadow-amber-500/30 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-amber-300"
         >
-          {telaCheia ? <Minimize2 size={18} /> : <Maximize2 size={18} />}
-          <span>{telaCheia ? "Sair da tela cheia" : "Tela cheia"}</span>
+          {telaCheiaAtiva ? <Minimize2 size={18} /> : <Maximize2 size={18} />}
+          <span>{telaCheiaAtiva ? "Sair da tela cheia" : "Tela cheia"}</span>
         </button>
 
         {/* DESKTOP READING HEADER - Only visible on lg: (>= 1024px) */}
@@ -575,7 +617,6 @@ export default function BibleReader({
                           setCurrentBook(b);
                           setCurrentChapter(1);
                           setShowBookSelector(false);
-                          didRestore.current = false;
                         }}
                         className={`p-3 rounded-xl text-sm font-medium text-left transition-all ${
                           book === b
@@ -601,7 +642,6 @@ export default function BibleReader({
                           setCurrentBook(b);
                           setCurrentChapter(1);
                           setShowBookSelector(false);
-                          didRestore.current = false;
                         }}
                         className={`p-3 rounded-xl text-sm font-medium text-left transition-all ${
                           book === b
@@ -622,7 +662,30 @@ export default function BibleReader({
 
       {/* TEXT CONTENT */}
       <div data-leitura-coluna className="px-4 max-w-2xl lg:max-w-[70ch] mx-auto w-full">
-        {loading || verses.length === 0 ? (
+        {chapterError && !loading && verses.length === 0 ? (
+          <div className="mt-10 p-6 rounded-2xl bg-red-50 border border-red-100 text-center space-y-3">
+            <p className="text-sm font-bold text-red-700">
+              Não foi possível carregar {book} {chapter}.
+            </p>
+            <div className="flex justify-center gap-2">
+              <button
+                onClick={() => setRetryCount((n) => n + 1)}
+                className="px-4 py-2 rounded-xl bg-red-600 text-white text-xs font-bold hover:bg-red-700 cursor-pointer"
+              >
+                Tentar novamente
+              </button>
+              <button
+                onClick={() => {
+                  setCurrentBook("Gênesis");
+                  setCurrentChapter(1);
+                }}
+                className="px-4 py-2 rounded-xl bg-white border border-slate-200 text-slate-600 text-xs font-bold hover:bg-slate-50 cursor-pointer"
+              >
+                Ir para Gênesis 1
+              </button>
+            </div>
+          </div>
+        ) : loading || verses.length === 0 ? (
           <div className="space-y-4 animate-pulse mt-8">
             {[1, 2, 3, 4, 5].map((i) => (
               <div key={i} className="h-4 bg-slate-100 rounded w-full"></div>

@@ -1,12 +1,6 @@
 import { useState, useEffect } from "react";
 import { db } from "../config/firebase";
-import {
-  collection,
-  query,
-  getDocs,
-  where,
-  onSnapshot,
-} from "firebase/firestore";
+import { collection, query, onSnapshot } from "firebase/firestore";
 
 export function useBiblosData() {
   const [entities, setEntities] = useState([]);
@@ -14,11 +8,13 @@ export function useBiblosData() {
   const [errorMsg, setErrorMsg] = useState("");
 
   useEffect(() => {
+    let active = true;
     let unsubscribe = () => {};
 
-    const loadData = async () => {
+    const start = async () => {
       try {
         const q = query(collection(db, "entities"));
+        if (!active) return;
 
         unsubscribe = onSnapshot(
           q,
@@ -38,29 +34,20 @@ export function useBiblosData() {
         );
       } catch (err) {
         console.error("Setup Error:", err);
-        setStatus("error");
-        setErrorMsg(err.message);
+        if (active) {
+          setStatus("error");
+          setErrorMsg(err.message);
+        }
       }
     };
 
-    loadData();
+    start();
 
-    return () => unsubscribe();
+    return () => {
+      active = false;
+      unsubscribe();
+    };
   }, []);
 
-  const fetchVerses = async (entityId) => {
-    try {
-      const q = query(
-        collection(db, "verses"),
-        where("tags", "array-contains", entityId)
-      );
-      const snap = await getDocs(q);
-      return snap.docs.map((doc) => ({ id: doc.id, ...doc.data() }));
-    } catch (err) {
-      console.error("Fetch Verses Error:", err);
-      return [];
-    }
-  };
-
-  return { entities, status, errorMsg, fetchVerses };
+  return { entities, status, errorMsg };
 }

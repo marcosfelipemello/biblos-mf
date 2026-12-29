@@ -2,29 +2,54 @@ import { useState, useCallback } from "react";
 import { BOOK_NAMES } from "../data/bibleBookNames.js";
 
 // bible.json tem ~3,8 MB. Import dinâmico com a promise memoizada para ele
-// virar um chunk separado em vez de entrar no bundle principal.
+// virar um chunk separado em vez de entrar no bundle principal. Se falhar
+// (queda momentânea de rede), limpa o cache para permitir nova tentativa.
 let biblePromise;
 const loadBible = () => {
-  biblePromise ??= import("../data/bible.json").then((m) => m.default);
+  if (!biblePromise) {
+    biblePromise = import("../data/bible.json")
+      .then((m) => m.default)
+      .catch((err) => {
+        biblePromise = null;
+        throw err;
+      });
+  }
   return biblePromise;
 };
 
-// Create a reverse mapping for name -> abbreviation lookup
+const stripAccents = (str) =>
+  String(str ?? "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase();
+
+// Create a reverse mapping for name -> abbreviation lookup (with and without accents)
 const NAME_TO_ABBREV = Object.entries(BOOK_NAMES).reduce(
   (acc, [abbrev, name]) => {
     acc[name.toLowerCase()] = abbrev;
-    // Handle simple normalized versions (no accents) if needed in future
+    acc[stripAccents(name)] = abbrev;
     return acc;
   },
   {}
 );
+
+export const resolveBookAbbrev = (bookName) => {
+  if (!bookName) return null;
+  const lower = bookName.trim().toLowerCase();
+  return NAME_TO_ABBREV[lower] || NAME_TO_ABBREV[stripAccents(lower)] || null;
+};
+
+export const canonicalBookName = (bookName) => {
+  const abbrev = resolveBookAbbrev(bookName);
+  return abbrev ? BOOK_NAMES[abbrev] : null;
+};
 
 /**
  * Number of verses in a chapter. Async so it survives bible.json becoming
  * a dynamic import.
  */
 export const getVerseCount = async (bookName, chapter) => {
-  const abbrev = NAME_TO_ABBREV[bookName?.toLowerCase()];
+  const abbrev = resolveBookAbbrev(bookName);
   if (!abbrev) return 0;
   const bible = await loadBible();
   const bookData = bible.find((b) => b.abbrev === abbrev);
@@ -37,7 +62,7 @@ export const getVerseCount = async (bookName, chapter) => {
  * Devolve [{ cap, v, texto }].
  */
 export const getPassage = async ({ livro, cap, de, capFim, ate }) => {
-  const abbrev = NAME_TO_ABBREV[livro?.toLowerCase()];
+  const abbrev = resolveBookAbbrev(livro);
   if (!abbrev) return [];
   const bible = await loadBible();
   const book = bible.find((b) => b.abbrev === abbrev);
@@ -99,8 +124,7 @@ export const useBibleApi = () => {
             n: "[nñ]",
           };
 
-          return input
-            .toLowerCase()
+          return stripAccents(input)
             .split("")
             .map((char) => {
               if (charMap[char]) return charMap[char];
@@ -173,8 +197,8 @@ export const useBibleApi = () => {
       const chapter = parseInt(chapterStr);
       const verse = parseInt(verseStr);
 
-      // Find abbrev (case insensitive lookup)
-      const abbrev = NAME_TO_ABBREV[bookName.toLowerCase()];
+      // Find abbrev (case and accent insensitive lookup)
+      const abbrev = resolveBookAbbrev(bookName);
 
       if (!abbrev) {
         throw new Error(`Livro não encontrado na base: ${bookName}`);
@@ -220,8 +244,8 @@ export const useBibleApi = () => {
     setError(null);
 
     try {
-      // Find abbrev
-      const abbrev = NAME_TO_ABBREV[bookName.toLowerCase()];
+      // Find abbrev (case and accent insensitive lookup)
+      const abbrev = resolveBookAbbrev(bookName);
       if (!abbrev) throw new Error(`Livro não encontrado: ${bookName}`);
 
       const BIBLE_DATA = await loadBible();

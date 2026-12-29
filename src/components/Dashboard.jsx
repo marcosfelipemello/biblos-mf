@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from "react";
+import React, { useState, useMemo, useEffect, useCallback, useRef } from "react";
 import { useAuth } from "../hooks/useAuth";
 import { useBiblosData } from "../hooks/useBiblosData";
 import ErrorDisplay from "./ErrorDisplay";
@@ -11,7 +11,7 @@ import Devotionals from "./Devotionals";
 import Hymnal from "./Hymnal";
 import BiblosChat from "./BiblosChat"; // Import Added
 import NotificationModal from "./NotificationModal";
-import { useBibleApi } from "../hooks/useBibleApi";
+import { useBibleApi, canonicalBookName } from "../hooks/useBibleApi";
 import { usePush } from "../hooks/usePush";
 import {
   Search,
@@ -25,6 +25,7 @@ import {
   Bell,
   PanelLeftClose,
   PanelLeftOpen,
+  X,
 } from "lucide-react";
 import Logo from "./Logo";
 import Lenis from "lenis";
@@ -35,21 +36,57 @@ export default function Dashboard() {
   const push = usePush(user);
   const [showNotifModal, setShowNotifModal] = useState(false);
 
+  // Lê destino de deep-link vindo de clique em notificação push (ex.: /?destino=casais)
+  const initialRoute = useMemo(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const destino = params.get("destino");
+      const planId = params.get("planId");
+      if (destino === "manna") {
+        return { view: "devotionals", feature: "manna", planId: null };
+      }
+      if (destino === "casais") {
+        return { view: "devotionals", feature: "plan", planId: "casais" };
+      }
+      if (destino === "salvacao-30") {
+        return { view: "devotionals", feature: "plan", planId: "salvacao-30" };
+      }
+      if (destino === "plano" && planId) {
+        return { view: "devotionals", feature: "plan", planId };
+      }
+    } catch {
+      /* URL indisponível */
+    }
+    return { view: "neutral", feature: null, planId: null };
+  }, []);
+
   // Refactored State for "Neutral Gear"
   // view can be: 'neutral', 'atlas', 'bible', 'devotionals', 'hymnal', 'results', 'details', 'admin'
-  const [view, setView] = useState("neutral");
+  const [view, setView] = useState(initialRoute.view);
+  const [devotionalIntent, setDevotionalIntent] = useState({
+    feature: initialRoute.feature,
+    planId: initialRoute.planId,
+  });
   const [searchTerm, setSearchTerm] = useState("");
   const [categoryFilter, setCategoryFilter] = useState(null);
 
   const [selectedEntity, setSelectedEntity] = useState(null);
   const [previousView, setPreviousView] = useState(null);
 
-  // READER STATE (Persisted in LocalStorage)
+  // Limpa query string após consumir o destino inicial da notificação
+  useEffect(() => {
+    if (initialRoute.view !== "neutral" && window.location.search) {
+      window.history.replaceState(null, document.title, window.location.pathname);
+    }
+  }, [initialRoute.view]);
+
+  // READER STATE (Persisted in LocalStorage, normalizado para nunca travar em nome inválido)
   const [readerBook, setReaderBook] = useState(() => {
-    return localStorage.getItem("biblo_book") || "Gênesis";
+    return canonicalBookName(localStorage.getItem("biblo_book")) || "Gênesis";
   });
   const [readerChapter, setReaderChapter] = useState(() => {
-    return parseInt(localStorage.getItem("biblo_chapter")) || 1;
+    const parsed = parseInt(localStorage.getItem("biblo_chapter"), 10);
+    return Number.isFinite(parsed) && parsed >= 1 ? parsed : 1;
   });
   const [targetVerse, setTargetVerse] = useState(null);
 
@@ -155,24 +192,37 @@ export default function Dashboard() {
     return () => lenisInstance.destroy();
   }, []);
 
-  // Unified RAF
+  // Unified RAF (com cancelamento real para não vazar loops zumbis)
   useEffect(() => {
+    let frameId = 0;
+    let active = true;
     function raf(time) {
+      if (!active) return;
       if (atlasLenis) atlasLenis.raf(time);
       if (bibleLenis) bibleLenis.raf(time);
       if (devotionalLenis) devotionalLenis.raf(time);
       if (hymnalLenis) hymnalLenis.raf(time);
-      requestAnimationFrame(raf);
+      frameId = requestAnimationFrame(raf);
     }
-    const frameId = requestAnimationFrame(raf);
-    return () => cancelAnimationFrame(frameId);
+    frameId = requestAnimationFrame(raf);
+    return () => {
+      active = false;
+      cancelAnimationFrame(frameId);
+    };
   }, [atlasLenis, bibleLenis, devotionalLenis, hymnalLenis]);
 
-  const selectEntity = async (entity) => {
-    setPreviousView(view);
+  const viewRef = useRef(view);
+  const showExitConfirmRef = useRef(showExitConfirm);
+  useEffect(() => {
+    viewRef.current = view;
+    showExitConfirmRef.current = showExitConfirm;
+  }, [view, showExitConfirm]);
+
+  const selectEntity = useCallback((entity) => {
+    setPreviousView(viewRef.current);
     setSelectedEntity(entity);
     setView("details");
-  };
+  }, []);
 
   useEffect(() => {
     localStorage.setItem("biblo_book", readerBook);
@@ -190,7 +240,7 @@ export default function Dashboard() {
     }
   }
 
-  const goBack = () => {
+  const goBack = useCallback(() => {
     if (view === "details") {
       if (previousView === "bible") {
         setView("bible");
@@ -202,10 +252,8 @@ export default function Dashboard() {
         setView("atlas");
       }
 
-      setTimeout(() => {
-        setSelectedEntity(null);
-        setPreviousView(null);
-      }, 300);
+      setSelectedEntity(null);
+      setPreviousView(null);
     } else if (view === "admin") {
       setView("neutral");
     } else if (view === "results") {
@@ -215,9 +263,14 @@ export default function Dashboard() {
     } else {
       setView("neutral");
     }
-  };
+  }, [view, previousView, searchTerm, categoryFilter]);
 
-  // EXIT CONFIRMATION LOGIC
+  const goBackRef = useRef(goBack);
+  useEffect(() => {
+    goBackRef.current = goBack;
+  }, [goBack]);
+
+  // EXIT CONFIRMATION LOGIC (registrado uma única vez para não empilhar history.pushState)
   useEffect(() => {
     const pushGuard = () => {
       window.history.pushState(null, document.title, window.location.href);
@@ -227,18 +280,13 @@ export default function Dashboard() {
     pushGuard();
 
     const handlePopState = () => {
-      // A volta consumiu a entrada que o guard tinha empilhado: sem descontar,
-      // o contador cresce a cada toque em "voltar" e a saída passa direto pelo
-      // histórico anterior ao app.
       historyDepthRef.current -= 1;
-      // If in neutral, confirm exit
-      if (view === "neutral" && !showExitConfirm) {
+      if (viewRef.current === "neutral" && !showExitConfirmRef.current) {
         pushGuard();
         setShowExitConfirm(true);
-      } else if (view !== "neutral") {
-        // If inside app, handle navigation
+      } else if (viewRef.current !== "neutral") {
         pushGuard();
-        goBack();
+        goBackRef.current();
       }
     };
 
@@ -246,7 +294,7 @@ export default function Dashboard() {
     return () => {
       window.removeEventListener("popstate", handlePopState);
     };
-  }, [view, showExitConfirm]);
+  }, []);
 
   // Scroll Detection for Bible (Immersive Mode)
   useEffect(() => {
@@ -310,8 +358,9 @@ export default function Dashboard() {
       const chapter = parseInt(chapterStr);
       const verse = verseStr ? parseInt(verseStr) : null;
 
-      if (bookPart && chapter) {
-        setReaderBook(bookPart);
+      const canonicalBook = canonicalBookName(bookPart);
+      if (canonicalBook && chapter) {
+        setReaderBook(canonicalBook);
         setReaderChapter(chapter);
         if (verse) setTargetVerse(verse);
         setView("bible");
@@ -341,19 +390,25 @@ export default function Dashboard() {
       else if (categoryFilter === "place")
         filtered = entities.filter((e) => e.type === "place");
       else if (categoryFilter === "artifact")
-        filtered = entities.filter((e) => e.type === "artifact");
+        filtered = entities.filter(
+          (e) => e.type === "artifact" || e.type === "object"
+        );
       else if (categoryFilter === "abstract")
         filtered = entities.filter(
           (e) => e.type === "abstract" || e.type === "symbol"
         );
       else if (categoryFilter === "parable")
         filtered = entities.filter((e) => e.type === "parable");
+      else if (categoryFilter === "term")
+        filtered = entities.filter(
+          (e) => e.type === "term" || e.type === "group"
+        );
 
       return filtered.sort((a, b) => {
         if (categoryFilter === "parable") {
           return (a.orderIndex || 999) - (b.orderIndex || 999);
         }
-        return a.name.localeCompare(b.name);
+        return (a.name || "").localeCompare(b.name || "");
       });
     }
     return [];
@@ -389,8 +444,33 @@ export default function Dashboard() {
   const isAtlasView =
     view === "atlas" || view === "results" || view === "details";
 
+  const abrirDestinoNotificacao = (dados) => {
+    const tipo = dados?.tipo || "";
+    push.dismissForegroundNotif();
+    if (tipo === "pao-diario") {
+      setDevotionalIntent({ feature: "manna", planId: null });
+      setDevotionalsKey((k) => k + 1);
+      setView("devotionals");
+    } else if (tipo === "casal-concluiu" || tipo === "casal-do-dia") {
+      setDevotionalIntent({ feature: "plan", planId: "casais" });
+      setDevotionalsKey((k) => k + 1);
+      setView("devotionals");
+    } else if (tipo === "salvacao-do-dia") {
+      setDevotionalIntent({ feature: "plan", planId: "salvacao-30" });
+      setDevotionalsKey((k) => k + 1);
+      setView("devotionals");
+    } else if (tipo === "plano-parado" && dados?.planId) {
+      setDevotionalIntent({ feature: "plan", planId: dados.planId });
+      setDevotionalsKey((k) => k + 1);
+      setView("devotionals");
+    }
+  };
+
   return (
-    <div className="flex flex-col lg:flex-row h-[100dvh] lg:h-screen max-w-md lg:max-w-none mx-auto bg-white font-sans text-slate-900 shadow-2xl lg:shadow-none relative overflow-hidden transform-gpu lg:w-full">
+    <div
+      style={{ "--sidebar-w": barraEscondida ? "4rem" : "18rem" }}
+      className="flex flex-col lg:flex-row h-[100dvh] lg:h-screen max-w-md lg:max-w-none mx-auto bg-white font-sans text-slate-900 shadow-2xl lg:shadow-none relative overflow-hidden transform-gpu lg:w-full"
+    >
       {/* Background Glow */}
       <div className="absolute top-[-20%] left-[-20%] w-[140%] h-[60%] bg-gradient-to-br from-amber-100/40 via-purple-50/20 to-transparent blur-3xl pointer-events-none z-0" />
 
@@ -504,6 +584,7 @@ export default function Dashboard() {
 
             <button
               onClick={() => {
+                setDevotionalIntent({ feature: null, planId: null });
                 if (view === "devotionals") {
                   setDevotionalsKey((prev) => prev + 1);
                 }
@@ -600,6 +681,37 @@ export default function Dashboard() {
         onClose={() => setShowNotifModal(false)}
         push={push}
       />
+
+      {/* FOREGROUND PUSH TOAST */}
+      {push.foregroundNotif && (
+        <div className="fixed top-4 left-4 right-4 lg:left-auto lg:right-6 lg:w-96 z-[200] animate-slide-up">
+          <div className="bg-slate-900 text-white p-4 rounded-2xl shadow-2xl border border-slate-700 flex items-start gap-3">
+            <div className="w-9 h-9 rounded-xl bg-amber-500/20 text-amber-400 flex items-center justify-center shrink-0 mt-0.5">
+              <Bell size={18} />
+            </div>
+            <button
+              type="button"
+              onClick={() => abrirDestinoNotificacao(push.foregroundNotif.data)}
+              className="flex-1 text-left min-w-0 lg:cursor-pointer"
+            >
+              <p className="text-xs font-bold text-amber-400 truncate">
+                {push.foregroundNotif.title}
+              </p>
+              <p className="text-xs text-slate-200 mt-0.5 leading-snug">
+                {push.foregroundNotif.body}
+              </p>
+            </button>
+            <button
+              type="button"
+              onClick={push.dismissForegroundNotif}
+              aria-label="Fechar aviso"
+              className="p-1 text-slate-400 hover:text-white lg:cursor-pointer"
+            >
+              <X size={16} />
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* HEADER - Always Visible for User Info, Contextual for others */}
       <header
@@ -858,7 +970,6 @@ export default function Dashboard() {
             setView={setView}
             entities={entities}
             results={results}
-            setResults={() => {}}
             setCategoryFilter={setCategoryFilter}
             searchTerm={searchTerm}
             setSearchTerm={setSearchTerm}
@@ -892,6 +1003,7 @@ export default function Dashboard() {
             onScrollComplete={() => setTargetVerse(null)}
             lenis={bibleLenis}
             isHeaderVisible={isHeaderVisible}
+            isActive={isBibleView}
           />
         </div>
       </main>
@@ -911,6 +1023,8 @@ export default function Dashboard() {
             setIsNavVisible={setIsNavVisible}
             isActive={isDevotionalsView}
             goToBibleReference={goToBibleReference}
+            initialFeature={devotionalIntent.feature}
+            initialPlanId={devotionalIntent.planId}
           />
         </div>
       </main>
@@ -988,6 +1102,7 @@ export default function Dashboard() {
 
           <button
             onClick={() => {
+              setDevotionalIntent({ feature: null, planId: null });
               if (view === "devotionals") {
                 // Force reset if already on this tab
                 setDevotionalsKey((prev) => prev + 1);

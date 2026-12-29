@@ -840,10 +840,6 @@ export const KNOWLEDGE_BASE = {
       related: [],
     },
     {
-      id: "king_salomao_rep",
-      // Avoid duplicate ID if referenced elsewhere, but appending is safer if unique
-    },
-    {
       id: "king_roboao",
       name: "Roboão",
       type: "person",
@@ -919,10 +915,10 @@ export const KNOWLEDGE_BASE = {
     // --- PROFETAS MENORES & OUTROS ---
     {
       id: "prof_oseias",
-      name: "Oseias",
+      name: "Oséias",
       type: "person",
       category: "Profeta",
-      origin_ref: "Oseias 1:1",
+      origin_ref: "Oséias 1:1",
       description:
         "Profeta do amor de Deus, casou com uma prostituta como sinal.",
       related: [],
@@ -1045,39 +1041,12 @@ export const KNOWLEDGE_BASE = {
       category: "Seguidora",
       origin_ref: "Lucas 10:39",
       search_term:
-        "regex:(?<!\\p{L})Maria(?!p{L})(?=.*(?:Lázaro|Marta|Betânia|perfume|pés|ungiu|irmã))",
+        "regex:(?<!\\p{L})Maria(?!\\p{L})(?=.*(?:Lázaro|Marta|Betânia|perfume|pés|ungiu|irmã))",
       description: "Irmã de Lázaro, escolheu a boa parte aos pés de Jesus.",
       related: ["Jesus", "Lázaro", "Marta"],
     },
 
     // --- FIGURAS NOVO TESTAMENTO ---
-    {
-      id: "nt_timoteo",
-      name: "Timóteo",
-      type: "person",
-      category: "Líder",
-      origin_ref: "Atos 16:1",
-      description: 'Jovem discípulo e "filho na fé" de Paulo.',
-      related: ["Paulo"],
-    },
-    {
-      id: "nt_tito",
-      name: "Tito",
-      type: "person",
-      category: "Líder",
-      origin_ref: "Gálatas 2:1",
-      description: "Cooperador de Paulo e líder da igreja em Creta.",
-      related: ["Paulo"],
-    },
-    {
-      id: "nt_filemom",
-      name: "Filemom",
-      type: "person",
-      category: "Líder",
-      origin_ref: "Filemom 1:1",
-      description: "Dono do escravo Onésimo, destinatário de epístola.",
-      related: ["Paulo", "Onésimo"],
-    },
     {
       id: "nt_onesimo",
       name: "Onésimo",
@@ -1086,33 +1055,6 @@ export const KNOWLEDGE_BASE = {
       origin_ref: "Colossenses 4:9",
       description: "Escravo fugitivo que se tornou irmão fiel.",
       related: ["Paulo", "Filemom"],
-    },
-    {
-      id: "nt_nicodemos",
-      name: "Nicodemos",
-      type: "person",
-      category: "Líder",
-      origin_ref: "João 3:1",
-      description: "Fariseu que visitou Jesus à noite.",
-      related: ["Jesus"],
-    },
-    {
-      id: "nt_jose_arimateia",
-      name: "José de Arimateia",
-      type: "person",
-      category: "Seguidor",
-      origin_ref: "Mateus 27:57",
-      description: "Membro do Sinédrio que cedeu seu sepulcro para Jesus.",
-      related: ["Jesus", "Nicodemos"],
-    },
-    {
-      id: "nt_cornelio",
-      name: "Cornélio",
-      type: "person",
-      category: "Centurião",
-      origin_ref: "Atos 10:1",
-      description: "Primeiro gentio convertido ao cristianismo.",
-      related: ["Pedro"],
     },
     {
       id: "nt_agripa",
@@ -1658,7 +1600,7 @@ export const KNOWLEDGE_BASE = {
 
     // --- SÍMBOLOS & TÍTULOS DIVINOS ---
     {
-      id: "sym_cordeiro",
+      id: "sym_cordeiro_deus",
       name: "Cordeiro de Deus",
       type: "abstract",
       category: "Título Divino",
@@ -1673,15 +1615,6 @@ export const KNOWLEDGE_BASE = {
       category: "Título Divino",
       origin_ref: "Apocalipse 5:5",
       description: "Título de Jesus representando sua autoridade real e poder.",
-      related: ["Jesus"],
-    },
-    {
-      id: "sym_alfa_omega",
-      name: "Alfa e Ômega",
-      type: "abstract",
-      category: "Título Divino",
-      origin_ref: "Apocalipse 1:8",
-      description: "O Princípio e o Fim, a eternidade de Cristo.",
       related: ["Jesus"],
     },
     {
@@ -5934,7 +5867,7 @@ export const KNOWLEDGE_BASE = {
       name: "Miquéias",
       type: "person",
       category: "Profeta",
-      origin_ref: "Miqueias 1:1",
+      origin_ref: "Miquéias 1:1",
       description:
         "Profetizou sobre a justiça social e o nascimento do Messias em Belém.",
       related: ["Isaías"],
@@ -6823,7 +6756,7 @@ export const KNOWLEDGE_BASE = {
       type: "place",
       category: "Cidade",
       orderIndex: 401,
-      origin_ref: "Miqueias 5:2",
+      origin_ref: "Miquéias 5:2",
       description: "Cidade natal de Davi e Jesus. Casa do Pão.",
       related: ["Davi", "Jesus", "Rute"],
     },

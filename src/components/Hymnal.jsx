@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from "react";
+import React, { useState, useMemo, useRef } from "react";
 import { ChevronLeft, Search, Music, BookOpen } from "lucide-react";
 
 // Os dois hinários somam ~880 KB. Ficam fora do bundle principal e são
@@ -26,6 +26,8 @@ export default function Hymnal({ isHeaderVisible = true }) {
   const [searchTerm, setSearchTerm] = useState("");
   const [hymnData, setHymnData] = useState(null);
   const [loadingHymns, setLoadingHymns] = useState(false);
+  const [loadError, setLoadError] = useState(false);
+  const loadGenRef = useRef(0);
 
   const hymnbookName = HYMNBOOKS[selectedHymnbook]?.name ?? "";
 
@@ -41,14 +43,27 @@ export default function Hymnal({ isHeaderVisible = true }) {
   }, [hymnData, searchTerm, screen]);
 
   const goToIndex = async (book) => {
+    const gen = ++loadGenRef.current;
     setSelectedHymnbook(book);
     setSearchTerm("");
+    setLoadError(false);
     setScreen("index");
     setLoadingHymns(true);
     try {
-      setHymnData(await HYMNBOOKS[book].load());
+      const loaded = await HYMNBOOKS[book].load();
+      if (loadGenRef.current === gen) {
+        setHymnData(loaded);
+      }
+    } catch (err) {
+      console.error("Erro ao carregar hinário:", err);
+      if (loadGenRef.current === gen) {
+        setHymnData(null);
+        setLoadError(true);
+      }
     } finally {
-      setLoadingHymns(false);
+      if (loadGenRef.current === gen) {
+        setLoadingHymns(false);
+      }
     }
   };
 
@@ -62,9 +77,12 @@ export default function Hymnal({ isHeaderVisible = true }) {
       setSelectedHymn(null);
       setScreen("index");
     } else if (screen === "index") {
+      loadGenRef.current += 1;
       setSelectedHymnbook(null);
       setSearchTerm("");
       setHymnData(null);
+      setLoadError(false);
+      setLoadingHymns(false);
       setScreen("grid");
     }
   };
@@ -195,6 +213,18 @@ export default function Hymnal({ isHeaderVisible = true }) {
               {Array.from({ length: 8 }, (_, i) => (
                 <div key={i} className="h-12 bg-slate-100 rounded-xl" />
               ))}
+            </div>
+          ) : loadError ? (
+            <div className="text-center py-12 space-y-3">
+              <p className="text-red-500 text-sm font-medium">
+                Não foi possível carregar este hinário.
+              </p>
+              <button
+                onClick={() => goToIndex(selectedHymnbook)}
+                className="px-4 py-2 rounded-xl bg-amber-500 text-white text-xs font-bold hover:bg-amber-600 lg:cursor-pointer"
+              >
+                Tentar novamente
+              </button>
             </div>
           ) : filteredHymns.length === 0 ? (
             <div className="text-center py-12 text-slate-400 text-sm">

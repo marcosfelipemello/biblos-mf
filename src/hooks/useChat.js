@@ -1,7 +1,24 @@
 import { useRef, useState } from "react";
+import { auth } from "../config/firebase";
 
 const MAX_HISTORY = 20;
 const MAX_MESSAGE_CHARS = 4000;
+const MAX_PAYLOAD_CHARS = 36000;
+
+function trimHistoryToBudget(list) {
+  const valid = list
+    .filter((m) => !m.failed)
+    .slice(-MAX_HISTORY)
+    .map((m) => ({ role: m.role, text: m.text }));
+
+  while (
+    valid.length > 1 &&
+    JSON.stringify({ messages: valid }).length > MAX_PAYLOAD_CHARS
+  ) {
+    valid.shift();
+  }
+  return valid;
+}
 
 export function useChat() {
   const [messages, setMessages] = useState([]);
@@ -21,14 +38,25 @@ export function useChat() {
     setLoading(true);
     setError(null);
 
-    const history = [...messages, { role: "user", text }].slice(-MAX_HISTORY);
-    setMessages(history);
+    const nextUiHistory = [...messages, { role: "user", text }].slice(
+      -MAX_HISTORY
+    );
+    const payloadMessages = trimHistoryToBudget(nextUiHistory);
+    setMessages(nextUiHistory);
 
     try {
+      const idToken = await auth.currentUser?.getIdToken();
+      if (!idToken) {
+        throw new Error("Sessão expirada. Entre novamente para conversar.");
+      }
+
       const res = await fetch("/api/chat", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ messages: history }),
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${idToken}`,
+        },
+        body: JSON.stringify({ messages: payloadMessages }),
       });
 
       const data = await res.json().catch(() => ({}));

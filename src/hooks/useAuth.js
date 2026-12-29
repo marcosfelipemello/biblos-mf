@@ -1,85 +1,10 @@
-import { useState, useEffect } from "react";
-import { auth } from "../config/firebase";
-import {
-  onAuthStateChanged,
-  signInAnonymously,
-  signOut,
-  GoogleAuthProvider,
-  signInWithPopup,
-} from "firebase/auth";
+import { useContext } from "react";
+import { AuthContext } from "../context/authContext";
 
 export function useAuth() {
-  const [user, setUser] = useState(null);
-  const [isAdmin, setIsAdmin] = useState(false);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
-
-  useEffect(() => {
-    const unsubscribe = onAuthStateChanged(
-      auth,
-      async (authUser) => {
-        setUser(authUser);
-
-        // Fonte única de verdade para admin: a custom claim do token.
-        try {
-          const token = await authUser?.getIdTokenResult();
-          setIsAdmin(!!token?.claims.admin);
-        } catch (err) {
-          console.error("Admin claim check failed:", err);
-          setIsAdmin(false);
-        }
-
-        setLoading(false);
-      },
-      (err) => {
-        console.error("Auth Error:", err);
-        setError(err);
-        setLoading(false);
-      }
-    );
-
-    return () => unsubscribe();
-  }, []);
-
-  const loginWithGoogle = async () => {
-    setError(null);
-    try {
-      const provider = new GoogleAuthProvider();
-      await signInWithPopup(auth, provider);
-    } catch (err) {
-      console.error("Google Login Error:", err);
-      setError(err);
-      throw err;
-    }
-  };
-
-  const logout = async () => {
-    try {
-      await signOut(auth);
-    } catch (err) {
-      console.error("Logout Error:", err);
-    }
-  };
-
-  const loginAnonymously = async () => {
-    setError(null);
-    try {
-      await signInAnonymously(auth);
-    } catch (err) {
-      console.error("Anonymous Login Error:", err);
-      setError(err);
-      throw err;
-    }
-  };
-
-  return {
-    user,
-    isAdmin,
-    loading,
-    error,
-    loginWithGoogle,
-    loginAnonymously,
-    logout,
-    isAuthenticated: !!user,
-  };
+  const ctx = useContext(AuthContext);
+  if (!ctx) {
+    throw new Error("useAuth deve ser usado dentro de <AuthProvider>.");
+  }
+  return ctx;
 }

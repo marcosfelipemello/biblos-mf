@@ -225,14 +225,17 @@ export const DAILY_MANNA = [
   },
 ];
 
-export function getDailyManna() {
-  const today = new Date();
-  const startOfYear = new Date(today.getFullYear(), 0, 0);
-  const diff = today - startOfYear;
-  const oneDay = 1000 * 60 * 60 * 24;
-  const dayOfYear = Math.floor(diff / oneDay);
+export function getDailyManna(referenceDate = new Date()) {
+  // Calcula o dia do ano sempre no calendário de Brasília para o push do
+  // servidor (UTC) e a tela do app exibirem exatamente o mesmo versículo.
+  const isoBr = referenceDate.toLocaleDateString("en-CA", {
+    timeZone: "America/Sao_Paulo",
+  });
+  const [ano, mes, dia] = isoBr.split("-").map(Number);
+  const dataBrUtc = Date.UTC(ano, mes - 1, dia);
+  const inicioAnoUtc = Date.UTC(ano, 0, 0);
+  const dayOfYear = Math.floor((dataBrUtc - inicioAnoUtc) / (1000 * 60 * 60 * 24));
 
-  // Use dayOfYear as index, cycling through the array length
   const index = dayOfYear % DAILY_MANNA.length;
   return DAILY_MANNA[index];
 }

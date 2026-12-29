@@ -58,9 +58,11 @@ export function useReadingPlan(user) {
 
   const completeDay = async (planId, day, totalDays) => {
     if (disabled) return;
+    const current = Math.max(1, Number(progress[planId]?.currentDay) || 1);
+    const nextDay = Math.max(current, Math.min(day + 1, totalDays));
     await updateDoc(ref(planId), {
       completedDays: arrayUnion(day),
-      currentDay: Math.min(day + 1, totalDays),
+      currentDay: nextDay,
       updatedAt: serverTimestamp(),
     });
   };

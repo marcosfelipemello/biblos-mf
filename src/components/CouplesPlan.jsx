@@ -38,20 +38,57 @@ export default function CouplesPlan({ user, onBack, goToBibleReference }) {
   // compartilham o progresso, mas cada um navega no próprio ritmo.
   const day = Math.min(c.myDay, total);
   const [hoje, setHoje] = useState(null);
+  const [loadError, setLoadError] = useState(false);
+  const [retryCount, setRetryCount] = useState(0);
 
   // Carrega só a fase que contém este dia, na trilha do casal — não o plano
   // inteiro. Trocar de trilha recarrega o mesmo dia com o outro devocional.
   useEffect(() => {
     if (!c.couple) return;
     let atual = true;
-    loadDay(day, c.track).then((d) => atual && setHoje(d));
+    loadDay(day, c.track)
+      .then((d) => {
+        if (atual) {
+          setLoadError(false);
+          setHoje(d);
+        }
+      })
+      .catch((err) => {
+        console.error("Erro ao carregar dia do plano de casal:", err);
+        if (atual) setLoadError(true);
+      });
     return () => {
       atual = false;
     };
-  }, [day, c.track, c.couple]);
+  }, [day, c.track, c.couple, retryCount]);
 
   if (c.loading) return <Splash />;
   if (!c.couple) return <Onboarding onBack={onBack} {...c} />;
+  if (loadError && !hoje) {
+    return (
+      <div className="fixed inset-0 lg:left-[var(--sidebar-w,18rem)] z-[100] bg-white flex flex-col items-center justify-center p-6 text-center gap-4" data-lenis-prevent>
+        <p className="text-slate-700 font-bold">Não foi possível carregar o dia {day}.</p>
+        <p className="text-xs text-slate-400">Verifique sua conexão e tente novamente.</p>
+        <div className="flex gap-3">
+          <button
+            onClick={onBack}
+            className="px-4 py-2 rounded-xl bg-slate-100 text-slate-600 text-xs font-bold lg:cursor-pointer"
+          >
+            Voltar
+          </button>
+          <button
+            onClick={() => {
+              setLoadError(false);
+              setRetryCount((n) => n + 1);
+            }}
+            className="px-4 py-2 rounded-xl bg-rose-500 text-white text-xs font-bold lg:cursor-pointer"
+          >
+            Tentar novamente
+          </button>
+        </div>
+      </div>
+    );
+  }
   if (!hoje) return <Splash />;
 
   return (
@@ -69,7 +106,7 @@ export default function CouplesPlan({ user, onBack, goToBibleReference }) {
 
 function Splash() {
   return (
-    <div className="fixed inset-0 lg:left-72 z-[100] bg-white flex items-center justify-center" data-lenis-prevent>
+    <div className="fixed inset-0 lg:left-[var(--sidebar-w,18rem)] z-[100] bg-white flex items-center justify-center" data-lenis-prevent>
       <div className="w-10 h-10 border-4 border-slate-200 border-t-rose-500 rounded-full animate-spin" />
     </div>
   );
@@ -77,32 +114,33 @@ function Splash() {
 
 // ======== CONVITE / PAREAMENTO ========
 function Onboarding({ onBack, createCouple, joinCouple, error }) {
-  const [mode, setMode] = useState(null); // 'criar' | 'entrar'
-  const [code, setCode] = useState("");
+  const [mode, setMode] = useState(null); // null | 'entrar'
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
-  const [track, setTrackLocal] = useState(DEFAULT_TRACK);
 
   const handleCreate = async (escolhida) => {
+    if (busy) return;
     setBusy(true);
-    setTrackLocal(escolhida);
-    const c = await createCouple(escolhida);
-    if (c) {
-      setCode(c);
-      setMode("criar");
+    try {
+      await createCouple(escolhida);
+    } finally {
+      setBusy(false);
     }
-    setBusy(false);
   };
 
   const handleJoin = async (e) => {
     e.preventDefault();
+    if (busy) return;
     setBusy(true);
-    await joinCouple(input);
-    setBusy(false);
+    try {
+      await joinCouple(input);
+    } finally {
+      setBusy(false);
+    }
   };
 
   return (
-    <div className="fixed inset-0 lg:left-72 z-[100] bg-white lg:bg-slate-50 overflow-y-auto animate-slide-up lg:flex lg:items-center lg:justify-center" data-lenis-prevent>
+    <div className="fixed inset-0 lg:left-[var(--sidebar-w,18rem)] z-[100] bg-white lg:bg-slate-50 overflow-y-auto animate-slide-up lg:flex lg:items-center lg:justify-center" data-lenis-prevent>
       <div className="sticky top-0 bg-white/90 backdrop-blur-md px-6 py-4 flex items-center gap-3 z-10 lg:hidden">
         <button
           onClick={onBack}
@@ -131,26 +169,7 @@ function Onboarding({ onBack, createCouple, joinCouple, error }) {
           para vocês dois.
         </p>
 
-        {code ? (
-          <div className="bg-rose-50 border border-rose-100 rounded-3xl p-6 mb-6">
-            <p className="text-xs font-bold uppercase tracking-widest text-rose-500 mb-3">
-              Código do casal
-            </p>
-            <p className="text-3xl font-bold tracking-[0.2em] text-slate-800 font-mono mb-4">
-              {code}
-            </p>
-            <button
-              onClick={() => navigator.clipboard?.writeText(code)}
-              className="text-xs font-bold text-rose-600 flex items-center gap-1.5 mx-auto hover:text-rose-700 py-2 px-4 rounded-full hover:bg-rose-100/50 lg:cursor-pointer"
-            >
-              <Copy size={14} /> Copiar código
-            </button>
-            <p className="text-[11px] text-slate-500 mt-4 leading-relaxed">
-              Envie este código para o seu {par(track)}. É pelo mesmo botão que
-              se entra, e vocês passam a ver o mesmo progresso.
-            </p>
-          </div>
-        ) : mode === "entrar" ? (
+        {mode === "entrar" ? (
           <form onSubmit={handleJoin} className="space-y-3">
             <input
               autoFocus
@@ -243,6 +262,9 @@ function DayView({
   setTrack,
 }) {
   const [sent, setSent] = useState(null);
+  const [savingNote, setSavingNote] = useState(false);
+  const [sendingPrayer, setSendingPrayer] = useState(false);
+  const [copiedCode, setCopiedCode] = useState(false);
   // Rascunho da reflexão: { day, text }. Guardar o dia junto faz virar o dia
   // fechar o editor sem precisar de efeito.
   const [rascunho, setRascunho] = useState(null);
@@ -283,14 +305,25 @@ function DayView({
   const pctFase = Math.round((concluidosNaFase / hoje.phase.dayCount) * 100);
 
   const enviarOracao = async () => {
-    await addPrayer(hoje.prayer);
-    setSent("oracao");
-    setTimeout(() => setSent(null), 2500);
+    if (sendingPrayer) return;
+    setSendingPrayer(true);
+    try {
+      await addPrayer(hoje.prayer);
+      setSent("oracao");
+      setTimeout(() => setSent(null), 2500);
+    } catch (err) {
+      console.error("Oração do casal:", err);
+      setSent("erro-oracao");
+    } finally {
+      setSendingPrayer(false);
+    }
   };
 
   const salvarNota = async () => {
+    if (savingNote) return;
     const texto = editando.trim();
     if (!texto) return;
+    setSavingNote(true);
     try {
       await saveNote(day, texto);
       // Cópia no diário pessoal só na primeira vez — editar não deve gerar
@@ -298,7 +331,7 @@ function DayView({
       if (!minhaNota)
         await addEntry(
           `${hoje.devotional}\n\n---\n\nNossa reflexão:\n${texto}`,
-          `Dia ${day} — ${hoje.theme}`
+          `Dia ${day} — ${hoje.theme}`.slice(0, 199)
         );
       setRascunho(null);
       setSent("devocional");
@@ -306,11 +339,13 @@ function DayView({
     } catch (err) {
       console.error("Reflexão do casal:", err);
       setSent("erro");
+    } finally {
+      setSavingNote(false);
     }
   };
 
   return (
-    <div className="fixed inset-0 lg:left-72 z-[100] bg-slate-50 overflow-y-auto animate-slide-up" data-lenis-prevent>
+    <div className="fixed inset-0 lg:left-[var(--sidebar-w,18rem)] z-[100] bg-slate-50 overflow-y-auto animate-slide-up" data-lenis-prevent>
       {/* Cabeçalho */}
       <div className="sticky top-0 bg-white/90 backdrop-blur-md px-6 py-4 border-b border-slate-200/50 z-10 lg:px-10 lg:py-5">
         <div className="flex items-center gap-3 lg:max-w-5xl lg:mx-auto">
@@ -332,8 +367,14 @@ function DayView({
             </p>
           </button>
           <button
-            onClick={() => {
-              if (window.confirm("Sair do plano do casal?")) leaveCouple();
+            onClick={async () => {
+              if (!window.confirm("Sair do plano do casal?")) return;
+              try {
+                await leaveCouple();
+              } catch (err) {
+                console.error("Erro ao sair do casal:", err);
+                setSent("erro");
+              }
             }}
             className="p-2 rounded-full hover:bg-slate-100 text-slate-300 hover:text-slate-500 lg:cursor-pointer"
             title="Sair do plano"
@@ -376,15 +417,29 @@ function DayView({
         {!isPaired && (
           <div className="bg-amber-50 border border-amber-100 rounded-2xl p-4 mb-6 flex items-start gap-3">
             <Users size={18} className="text-amber-500 shrink-0 mt-0.5" />
-            <div>
+            <div className="flex-1 min-w-0">
               <p className="text-sm font-bold text-amber-900">
                 Aguardando seu {par(track)}
               </p>
               <p className="text-xs text-amber-700/80 mt-0.5 leading-relaxed">
                 Envie o código{" "}
-                <span className="font-mono font-bold">{couple.id}</span>. Você
-                já pode começar a leitura.
+                <span className="font-mono font-bold tracking-wider">
+                  {couple.id}
+                </span>
+                . Você já pode começar a leitura.
               </p>
+              <button
+                type="button"
+                onClick={() => {
+                  navigator.clipboard?.writeText(couple.id).catch(() => {});
+                  setCopiedCode(true);
+                  setTimeout(() => setCopiedCode(false), 2000);
+                }}
+                className="mt-2 inline-flex items-center gap-1.5 text-xs font-bold text-amber-800 bg-amber-100/80 hover:bg-amber-200/80 px-3 py-1.5 rounded-full transition-colors lg:cursor-pointer"
+              >
+                {copiedCode ? <Check size={13} /> : <Copy size={13} />}
+                {copiedCode ? "Código copiado" : "Copiar código"}
+              </button>
             </div>
           </div>
         )}
@@ -512,10 +567,10 @@ function DayView({
                     </button>
                     <button
                       onClick={salvarNota}
-                      disabled={!editando.trim()}
+                      disabled={!editando.trim() || savingNote}
                       className="flex-1 py-2 rounded-xl bg-rose-500 text-white text-xs font-bold hover:bg-rose-600 disabled:opacity-40 active:scale-95 transition-all lg:cursor-pointer"
                     >
-                      Salvar reflexão
+                      {savingNote ? "Salvando..." : "Salvar reflexão"}
                     </button>
                   </div>
                 </div>
@@ -542,12 +597,17 @@ function DayView({
               </div>
               <button
                 onClick={enviarOracao}
-                className="w-full py-3 rounded-xl border border-purple-200 bg-white text-purple-600 text-xs font-bold flex items-center justify-center gap-2 hover:bg-purple-50 active:scale-95 transition-all lg:cursor-pointer"
+                disabled={sendingPrayer}
+                className="w-full py-3 rounded-xl border border-purple-200 bg-white text-purple-600 text-xs font-bold flex items-center justify-center gap-2 hover:bg-purple-50 disabled:opacity-50 active:scale-95 transition-all lg:cursor-pointer"
               >
                 <HandHeart size={14} />
                 {sent === "oracao"
                   ? "Adicionado aos Motivos de Oração"
-                  : "Adicionar aos meus motivos de oração"}
+                  : sent === "erro-oracao"
+                    ? "Erro ao salvar. Tente de novo."
+                    : sendingPrayer
+                      ? "Salvando..."
+                      : "Adicionar aos meus motivos de oração"}
               </button>
             </Collapsible>
 
@@ -660,7 +720,7 @@ function Roteiro({ atual, concluidos, track, setTrack, onClose }) {
 
   return (
     <div
-      className="fixed inset-0 lg:left-72 z-[110] bg-white lg:bg-slate-50 overflow-y-auto animate-slide-up"
+      className="fixed inset-0 lg:left-[var(--sidebar-w,18rem)] z-[110] bg-white lg:bg-slate-50 overflow-y-auto animate-slide-up"
       data-lenis-prevent
     >
       <div className="sticky top-0 bg-white/90 backdrop-blur-md px-6 py-4 flex items-center gap-3 border-b border-slate-200/50 lg:z-10 lg:px-10 lg:py-5">

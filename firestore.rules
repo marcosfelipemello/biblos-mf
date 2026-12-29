@@ -21,16 +21,34 @@ service cloud.firestore {
     // ========================================
     // DADOS PRIVADOS DOS USUÁRIOS
     // ========================================
+
+    // Função auxiliar: conta autenticada real (bloqueia visitantes anônimos)
+    function isSignedInUser() {
+      return request.auth != null &&
+             request.auth.token.firebase.sign_in_provider != 'anonymous';
+    }
     
-    // Função auxiliar: verifica se é o próprio usuário
+    // Função auxiliar: verifica se é o próprio usuário (não anônimo)
     function isOwner(userId) {
-      return request.auth != null && request.auth.uid == userId;
+      return isSignedInUser() && request.auth.uid == userId;
     }
     
     // Função auxiliar: verifica se é admin
     function isAdmin() {
-      return request.auth != null && 
+      return isSignedInUser() && 
              request.auth.token.admin == true;
+    }
+
+    function journalValid() {
+      let d = request.resource.data;
+      return d.title is string && d.title.size() < 200 &&
+             d.content is string && d.content.size() < 50000;
+    }
+
+    function prayerValid() {
+      let d = request.resource.data;
+      return d.text is string && d.text.size() < 10000 &&
+             (!('status' in d) || d.status in ['active', 'answered']);
     }
     
     // Perfil do usuário
@@ -41,19 +59,16 @@ service cloud.firestore {
       // Diário pessoal
       match /journal/{entryId} {
         allow read: if isOwner(userId);
-        allow create: if isOwner(userId) && 
-                        request.resource.data.title.size() < 200 &&
-                        request.resource.data.content.size() < 50000;
-        allow update: if isOwner(userId);
+        allow create: if isOwner(userId) && journalValid();
+        allow update: if isOwner(userId) && journalValid();
         allow delete: if isOwner(userId);
       }
       
       // Pedidos de oração
       match /prayers/{prayerId} {
         allow read: if isOwner(userId);
-        allow create: if isOwner(userId) &&
-                        request.resource.data.text.size() < 10000;
-        allow update: if isOwner(userId);
+        allow create: if isOwner(userId) && prayerValid();
+        allow update: if isOwner(userId) && prayerValid();
         allow delete: if isOwner(userId);
       }
       
@@ -88,6 +103,11 @@ service cloud.firestore {
       return (!('track' in d) || d.track in ['casados', 'noivos'])
         && (!('currentDay' in d) ||
             (d.currentDay is int && d.currentDay >= 1 && d.currentDay <= 1000))
+        && (!('profiles' in d) ||
+            (d.profiles.keys().size() <= 2 &&
+             (!(request.auth.uid in d.profiles) ||
+              (d.profiles[request.auth.uid].name is string &&
+               d.profiles[request.auth.uid].name.size() <= 100))))
         && (!('positions' in d) ||
             (d.positions.keys().size() <= 2 &&
              (!(request.auth.uid in d.positions) ||
@@ -178,26 +198,26 @@ service cloud.firestore {
         && coupleSchemaOk();
     }
 
-    // O ID do documento é o código de convite. Leitura liberada enquanto
-    // houver vaga, para o cônjuge conseguir entrar com o código; depois de
-    // pareado, só os dois membros acessam.
+    // O ID do documento é o código de convite. Busca direta (get) liberada
+    // enquanto houver vaga, para o cônjuge conseguir entrar com o código;
+    // listagem (list) restrita apenas aos casais de que o usuário é membro.
     match /couples/{coupleId} {
-      // resource == null cobre o documento inexistente: sem isso, digitar um
-      // código errado devolveria erro de permissão em vez de "não encontrado",
-      // e a checagem de colisão ao criar o casal quebraria.
-      allow read: if request.auth != null &&
-                     (resource == null ||
-                      request.auth.uid in resource.data.members ||
-                      resource.data.members.size() < 2);
+      allow get: if isSignedInUser() &&
+                    (resource == null ||
+                     request.auth.uid in resource.data.members ||
+                     resource.data.members.size() < 2);
 
-      allow create: if request.auth != null &&
+      allow list: if isSignedInUser() &&
+                     request.auth.uid in resource.data.members;
+
+      allow create: if isSignedInUser() &&
                        request.resource.data.members == [request.auth.uid] &&
                        coupleSchemaOk();
 
       // Membro altera só o que é dele (ou reinicia a volta dos dois, com o
       // formato exato do restart); quem está de fora só se acrescenta quando
       // existe exatamente uma vaga.
-      allow update: if request.auth != null &&
+      allow update: if isSignedInUser() &&
                        ((request.auth.uid in resource.data.members &&
                          memberUpdateOk()) ||
                         (resource.data.members.size() == 1 && joinOk()));

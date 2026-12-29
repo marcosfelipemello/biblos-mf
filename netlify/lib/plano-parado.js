@@ -1,5 +1,5 @@
 // Disparo de lembrete para usuários com planos de leitura individuais parados.
-import { db, enviarPara } from "./push.js";
+import { db, enviarPara, executarEmLotes } from "./push.js";
 import { getPlan } from "../../src/data/readingPlans.js";
 
 function paraMillis(ts) {
@@ -28,8 +28,6 @@ function diasEntre(dataStr1, dataStr2) {
 /**
  * Executa o envio de lembrete para usuários que iniciaram um plano de leitura
  * e não avançam há mais de 2 dias (48 horas), e cujo plano ainda não acabou.
- *
- * Devolve o placar { candidatos, enviados, pulados, erros }.
  */
 export async function executarPlanoParado() {
   const banco = db();
@@ -37,7 +35,6 @@ export async function executarPlanoParado() {
   const agora = Date.now();
   const limiteDoisDias = agora - 2 * 24 * 60 * 60 * 1000;
 
-  // ponytail: varredura simples, trocar por collectionGroup + indice quando passar de ~500 usuarios
   const usersSnap = await banco.collection("users").get();
 
   let candidatos = 0;
@@ -45,35 +42,34 @@ export async function executarPlanoParado() {
   let pulados = 0;
   const erros = [];
 
-  for (const userDoc of usersSnap.docs) {
+  await executarEmLotes(usersSnap.docs, 10, async (userDoc) => {
     const uid = userDoc.id;
     const userData = userDoc.data() || {};
     const notif = userData.notif || {};
 
-    // Pula se usuário desativou notificações de plano
     if (notif.plan === false) {
       pulados++;
-      continue;
+      return;
     }
 
-    // Anti-repetição: no máximo um aviso a cada 2 dias por usuário
     if (notif.lastPlan && diasEntre(notif.lastPlan, hoje) < 2) {
       pulados++;
-      continue;
+      return;
     }
 
-    // Verifica se possui tokens registrados
     const tokensSnap = await banco.collection(`users/${uid}/pushTokens`).get();
     if (tokensSnap.empty) {
       pulados++;
-      continue;
+      return;
     }
+    const tokens = tokensSnap.docs.map((d) => d.id);
 
-    // Lê os planos do usuário
-    const plansSnap = await banco.collection(`users/${uid}/planProgress`).get();
+    const plansSnap = await banco
+      .collection(`users/${uid}/planProgress`)
+      .get();
     if (plansSnap.empty) {
       pulados++;
-      continue;
+      return;
     }
 
     let planoEscolhido = null;
@@ -84,38 +80,31 @@ export async function executarPlanoParado() {
       const planData = planDoc.data() || {};
       const plan = getPlan(planId);
       if (!plan) continue;
-      // O Plano da Salvação tem lembrete diário próprio (salvacao-do-dia, mesmo horário):
-      // contar aqui também mandaria dois avisos na mesma noite.
+      // O Plano da Salvação tem lembrete diário próprio (salvacao-do-dia, mesmo horário).
       if (planId === "salvacao-30") continue;
 
       const completedDays = Array.isArray(planData.completedDays)
         ? planData.completedDays
         : [];
 
-      // Pula plano já concluído
       if (completedDays.length >= plan.days) continue;
 
       const ts = paraMillis(planData.updatedAt || planData.startedAt);
       if (!ts) continue;
 
-      // Verifica se a última mexida tem mais de 2 dias (48 horas)
-      if (ts <= limiteDoisDias) {
-        // Seleciona o plano mexido mais recentemente entre os parados
-        if (ts > maiorTimestamp) {
-          maiorTimestamp = ts;
-          planoEscolhido = {
-            id: planId,
-            title: plan.title,
-            currentDay: planData.currentDay || (completedDays.length + 1),
-          };
-        }
+      if (ts <= limiteDoisDias && ts > maiorTimestamp) {
+        maiorTimestamp = ts;
+        planoEscolhido = {
+          id: planId,
+          title: plan.title,
+          currentDay: planData.currentDay || completedDays.length + 1,
+        };
       }
     }
 
-    // Se nenhum plano estiver parado há mais de 2 dias, pula
     if (!planoEscolhido) {
       pulados++;
-      continue;
+      return;
     }
 
     candidatos++;
@@ -124,35 +113,33 @@ export async function executarPlanoParado() {
     const body = `Seu plano "${planoEscolhido.title}" está no Dia ${planoEscolhido.currentDay}. Que tal continuar sua leitura hoje?`;
 
     try {
-      const res = await enviarPara(uid, {
-        title,
-        body,
-        data: {
-          tipo: "plano-parado",
-          planId: planoEscolhido.id,
-          day: String(planoEscolhido.currentDay),
+      const res = await enviarPara(
+        uid,
+        {
+          title,
+          body,
+          data: {
+            tipo: "plano-parado",
+            planId: planoEscolhido.id,
+            day: String(planoEscolhido.currentDay),
+          },
         },
-      });
+        tokens
+      );
 
       if (res.enviados > 0) {
         enviados++;
-        // Grava a data do último aviso para garantir janela de 2 dias
-        await banco.doc(`users/${uid}`).set(
-          {
-            notif: {
-              ...notif,
-              lastPlan: hoje,
-            },
-          },
-          { merge: true }
-        );
+        // Grava só `lastPlan` para evitar sobrescrever `lastSalvation` (mesmo horário)
+        await banco
+          .doc(`users/${uid}`)
+          .set({ notif: { lastPlan: hoje } }, { merge: true });
       } else if (res.erros && res.erros.length > 0) {
         erros.push({ uid, erros: res.erros });
       }
     } catch (err) {
       erros.push({ uid, erro: err?.message || String(err) });
     }
-  }
+  });
 
   return {
     candidatos,

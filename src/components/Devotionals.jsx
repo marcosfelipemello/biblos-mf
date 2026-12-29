@@ -22,6 +22,9 @@ import { usePrayers } from "../hooks/usePrayers";
 import { useHighlights } from "../hooks/useHighlights";
 import { getDailyManna } from "../data/dailyManna";
 import ReadingPlans from "./ReadingPlans";
+import VerseDisplay from "./VerseDisplay";
+import { db } from "../config/firebase";
+import { doc, deleteDoc } from "firebase/firestore";
 
 export default function Devotionals({
   user,
@@ -29,9 +32,11 @@ export default function Devotionals({
   setIsNavVisible,
   isActive,
   goToBibleReference,
+  initialFeature = null,
+  initialPlanId = null,
 }) {
   const { loginWithGoogle } = useAuth();
-  const [activeFeature, setActiveFeature] = useState(null); // 'journal', 'prayers', 'favorites', 'manna', 'plan'
+  const [activeFeature, setActiveFeature] = useState(initialFeature); // 'journal', 'prayers', 'favorites', 'manna', 'plan'
 
   // Toggle Header Visibility based on active sub-view
   React.useEffect(() => {
@@ -60,7 +65,13 @@ export default function Devotionals({
   if (activeFeature === "prayers")
     return <PrayersView user={user} onBack={() => setActiveFeature(null)} />;
   if (activeFeature === "favorites")
-    return <FavoritesView user={user} onBack={() => setActiveFeature(null)} />;
+    return (
+      <FavoritesView
+        user={user}
+        onBack={() => setActiveFeature(null)}
+        goToBibleReference={goToBibleReference}
+      />
+    );
   if (activeFeature === "manna")
     return <MannaView onBack={() => setActiveFeature(null)} />;
   if (activeFeature === "plan")
@@ -69,6 +80,7 @@ export default function Devotionals({
         user={user}
         onBack={() => setActiveFeature(null)}
         goToBibleReference={goToBibleReference}
+        initialPlanId={initialPlanId}
       />
     );
 
@@ -228,6 +240,8 @@ function JournalView({ user, onBack, setIsNavVisible }) {
   const [viewingEntry, setViewingEntry] = useState(null); // New state for reading modal
   const [newContent, setNewContent] = useState("");
   const [newTitle, setNewTitle] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState("");
   const textareaRef = React.useRef(null);
   const readingTextareaRef = React.useRef(null);
 
@@ -282,22 +296,31 @@ function JournalView({ user, onBack, setIsNavVisible }) {
     return groups;
   };
 
-  const handleSave = () => {
-    if (!newContent.trim()) return;
+  const handleSave = async () => {
+    if (!newContent.trim() || saving) return;
 
-    const formattedTitle = capitalizeText(newTitle);
-    const formattedContent = capitalizeText(newContent);
+    const formattedTitle = capitalizeText(newTitle).slice(0, 199);
+    const formattedContent = capitalizeText(newContent).slice(0, 49999);
 
-    if (editingId) {
-      updateEntry(editingId, formattedContent, formattedTitle);
-    } else {
-      addEntry(formattedContent, formattedTitle);
+    setSaving(true);
+    setSaveError("");
+    try {
+      if (editingId) {
+        await updateEntry(editingId, formattedContent, formattedTitle);
+      } else {
+        await addEntry(formattedContent, formattedTitle);
+      }
+
+      setNewContent("");
+      setNewTitle("");
+      setEditingId(null);
+      setIsEditing(false);
+    } catch (err) {
+      console.error("Erro ao salvar nota do diário:", err);
+      setSaveError("Não foi possível salvar a nota. Tente novamente.");
+    } finally {
+      setSaving(false);
     }
-
-    setNewContent("");
-    setNewTitle("");
-    setEditingId(null);
-    setIsEditing(false);
   };
 
   const handleEdit = (entry, e) => {
@@ -350,12 +373,17 @@ function JournalView({ user, onBack, setIsNavVisible }) {
             </span>
             <button
               onClick={handleSave}
-              disabled={!newContent.trim()}
+              disabled={!newContent.trim() || saving}
               className="px-4 py-2 rounded-full bg-slate-900 text-white font-medium hover:bg-slate-800 disabled:opacity-50 transition-colors shadow-lg shadow-slate-200 lg:cursor-pointer"
             >
-              Salvar
+              {saving ? "Salvando..." : "Salvar"}
             </button>
           </div>
+          {saveError && (
+            <div className="px-6 py-2 bg-red-50 border-b border-red-100 text-red-600 text-xs font-bold text-center">
+              {saveError}
+            </div>
+          )}
 
           {/* Notebook Body */}
           <div className="flex-1 overflow-y-auto p-0 relative w-full h-full">
@@ -395,6 +423,7 @@ function JournalView({ user, onBack, setIsNavVisible }) {
               <input
                 type="text"
                 placeholder="Título..."
+                maxLength={199}
                 value={newTitle}
                 onChange={(e) => setNewTitle(capitalizeText(e.target.value))}
                 className="w-full h-[2.5rem] text-3xl font-hand bg-transparent border-none focus:ring-0 outline-none placeholder:text-slate-300 pl-16 pr-6 text-slate-800 leading-[2.5rem] p-0"
@@ -405,6 +434,7 @@ function JournalView({ user, onBack, setIsNavVisible }) {
               <textarea
                 ref={textareaRef}
                 placeholder="Escreva aqui..."
+                maxLength={49999}
                 value={newContent}
                 onChange={(e) => setNewContent(capitalizeText(e.target.value))}
                 className="w-full min-h-[calc(100vh-250px)] bg-transparent border-none focus:ring-0 outline-none resize-none text-slate-700 font-hand text-2xl pl-16 pr-6 placeholder:text-slate-300/50 leading-[2.5rem] p-0 overflow-hidden"
@@ -553,10 +583,18 @@ function JournalView({ user, onBack, setIsNavVisible }) {
                   </h3>
                   <div className="grid grid-cols-2 lg:grid-cols-3 gap-3 lg:gap-5">
                     {monthEntries.map((entry) => (
-                      <button
+                      <div
                         key={entry.id}
+                        role="button"
+                        tabIndex={0}
                         onClick={() => setViewingEntry(entry)}
-                        className="bg-white rounded-r-2xl rounded-l-md shadow-sm border-y border-r border-slate-100 hover:shadow-md active:scale-95 transition-all text-left flex h-40 relative group overflow-visible lg:cursor-pointer"
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" || e.key === " ") {
+                            e.preventDefault();
+                            setViewingEntry(entry);
+                          }
+                        }}
+                        className="bg-white rounded-r-2xl rounded-l-md shadow-sm border-y border-r border-slate-100 hover:shadow-md active:scale-95 transition-all text-left flex h-40 relative group overflow-visible cursor-pointer"
                       >
                         {/* Spiral Binding (Left Side) */}
                         <div className="w-6 h-full absolute left-0 top-0 bottom-0 bg-slate-100/50 rounded-l-md border-r border-slate-200/50 flex flex-col justify-evenly items-center py-2 z-10">
@@ -592,23 +630,27 @@ function JournalView({ user, onBack, setIsNavVisible }) {
                             </span>
                           </div>
 
-                          {/* Action Buttons (Mobile Optimized) */}
+                          {/* Action Buttons */}
                           <div className="absolute bottom-1 right-1 flex gap-1 z-20">
-                            <div
+                            <button
+                              type="button"
+                              aria-label="Editar nota"
                               onClick={(e) => handleEdit(entry, e)}
-                              className="p-2 bg-white/90 rounded-full shadow-sm text-slate-400 hover:text-amber-500 hover:bg-amber-50 active:scale-90 transition-all border border-slate-100 lg:cursor-pointer"
+                              className="p-2 bg-white/90 rounded-full shadow-sm text-slate-400 hover:text-amber-500 hover:bg-amber-50 active:scale-90 transition-all border border-slate-100 cursor-pointer"
                             >
                               <Edit3 size={16} />
-                            </div>
-                            <div
+                            </button>
+                            <button
+                              type="button"
+                              aria-label="Excluir nota"
                               onClick={(e) => handleDelete(entry.id, e)}
-                              className="p-2 bg-white/90 rounded-full shadow-sm text-slate-400 hover:text-red-500 hover:bg-red-50 active:scale-90 transition-all border border-slate-100 lg:cursor-pointer"
+                              className="p-2 bg-white/90 rounded-full shadow-sm text-slate-400 hover:text-red-500 hover:bg-red-50 active:scale-90 transition-all border border-slate-100 cursor-pointer"
                             >
                               <Trash2 size={16} />
-                            </div>
+                            </button>
                           </div>
                         </div>
-                      </button>
+                      </div>
                     ))}
                   </div>
                 </div>
@@ -620,9 +662,10 @@ function JournalView({ user, onBack, setIsNavVisible }) {
 
       {/* FAB - Floating Action Button (Only show if list is not empty) */}
       {entries.length > 0 && (
-        <div className="absolute bottom-24 left-1/2 -translate-x-1/2 z-50">
+        <div className="absolute bottom-24 left-1/2 -translate-x-1/2 lg:fixed lg:bottom-8 lg:right-8 lg:left-auto lg:translate-x-0 z-50">
           <button
             onClick={handleCreate}
+            aria-label="Nova nota"
             className="w-16 h-16 bg-emerald-600 text-white rounded-full shadow-2xl shadow-emerald-600/40 flex items-center justify-center hover:scale-110 active:scale-95 transition-all border-4 border-white/20 lg:cursor-pointer"
           >
             <Plus size={32} />
@@ -633,8 +676,18 @@ function JournalView({ user, onBack, setIsNavVisible }) {
   );
 }
 
-function FavoritesView({ user, onBack }) {
-  const { highlights } = useHighlights(user); // Fetches ALL due to our hook update
+function FavoritesView({ user, onBack, goToBibleReference }) {
+  const { highlights } = useHighlights(user);
+
+  const removeHighlight = async (e, highlightId) => {
+    e.stopPropagation();
+    if (!user || user.isAnonymous) return;
+    try {
+      await deleteDoc(doc(db, "users", user.uid, "highlights", highlightId));
+    } catch (err) {
+      console.error("Erro ao remover destaque:", err);
+    }
+  };
 
   return (
     <div className="fixed inset-0 z-[100] bg-white overflow-y-auto animate-in slide-in-from-right duration-300 lg:static lg:inset-auto lg:z-auto lg:overflow-visible lg:max-w-4xl lg:mx-auto lg:bg-transparent" data-lenis-prevent>
@@ -650,26 +703,45 @@ function FavoritesView({ user, onBack }) {
         )}
 
         <div className="space-y-3 lg:grid lg:grid-cols-2 lg:gap-4 lg:space-y-0">
-          {highlights.map((h) => (
-            <div
-              key={h.id}
-              className="bg-amber-50 p-4 rounded-2xl border border-amber-100 flex items-center justify-between"
-            >
-              <div className="flex items-center gap-3">
-                <div className="w-8 h-8 rounded-full bg-amber-100 flex items-center justify-center text-amber-600 font-bold text-xs">
-                  {h.verse}
+          {highlights.map((h) => {
+            const refStr = `${h.book} ${h.chapter}:${h.verse}`;
+            return (
+              <div
+                key={h.id}
+                role="button"
+                tabIndex={0}
+                onClick={() => goToBibleReference?.(refStr)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    goToBibleReference?.(refStr);
+                  }
+                }}
+                className="bg-amber-50/80 hover:bg-amber-50 p-4 rounded-2xl border border-amber-100 hover:border-amber-200 transition-all cursor-pointer flex flex-col justify-between"
+              >
+                <div className="flex items-center justify-between gap-2 mb-2">
+                  <div className="flex items-center gap-2.5">
+                    <div className="w-7 h-7 rounded-full bg-amber-100 flex items-center justify-center text-amber-700 font-bold text-xs shrink-0">
+                      {h.verse}
+                    </div>
+                    <h4 className="font-bold text-amber-900 text-sm">
+                      {refStr}
+                    </h4>
+                  </div>
+                  <button
+                    type="button"
+                    aria-label="Remover destaque"
+                    onClick={(e) => removeHighlight(e, h.id)}
+                    className="p-1.5 rounded-full text-amber-400 hover:text-red-500 hover:bg-red-50 transition-colors cursor-pointer"
+                    title="Remover dos favoritos"
+                  >
+                    <Trash2 size={15} />
+                  </button>
                 </div>
-                <div>
-                  <h4 className="font-bold text-amber-900">
-                    {h.book} {h.chapter}:{h.verse}
-                  </h4>
-                  <span className="text-[10px] uppercase text-amber-700/60 font-bold tracking-wider">
-                    Destaque
-                  </span>
-                </div>
+                <VerseDisplay reference={refStr} />
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       </div>
     </div>
@@ -679,12 +751,24 @@ function FavoritesView({ user, onBack }) {
 function PrayersView({ user, onBack }) {
   const { prayers, addPrayer, toggleStatus, deletePrayer } = usePrayers(user);
   const [input, setInput] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState("");
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
-    if (!input.trim()) return;
-    addPrayer(input);
-    setInput("");
+    const text = input.trim();
+    if (!text || saving) return;
+    setSaving(true);
+    setSaveError("");
+    try {
+      await addPrayer(text.slice(0, 9999));
+      setInput("");
+    } catch (err) {
+      console.error("Erro ao adicionar pedido de oração:", err);
+      setSaveError("Não foi possível salvar seu pedido. Tente novamente.");
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
@@ -695,18 +779,24 @@ function PrayersView({ user, onBack }) {
         <form onSubmit={handleSubmit} className="mb-8 relative lg:max-w-xl">
           <input
             type="text"
+            maxLength={9999}
             value={input}
             onChange={(e) => setInput(e.target.value)}
             placeholder="Adicionar novo pedido..."
+            disabled={saving}
             className="w-full pl-5 pr-12 py-4 bg-slate-50 rounded-2xl border border-slate-100 focus:outline-none focus:ring-2 focus:ring-rose-200 transition-all font-medium"
           />
           <button
             type="submit"
-            className="absolute right-2 top-2 bottom-2 w-10 bg-rose-500 text-white rounded-xl flex items-center justify-center hover:bg-rose-600 transition-colors lg:cursor-pointer"
+            disabled={!input.trim() || saving}
+            className="absolute right-2 top-2 bottom-2 w-10 bg-rose-500 text-white rounded-xl flex items-center justify-center hover:bg-rose-600 disabled:opacity-50 transition-colors lg:cursor-pointer"
           >
             <Plus size={20} />
           </button>
         </form>
+        {saveError && (
+          <p className="text-xs font-bold text-red-500 -mt-5 mb-6">{saveError}</p>
+        )}
 
         <div className="space-y-3 lg:grid lg:grid-cols-2 lg:gap-4 lg:space-y-0">
           {prayers.map((prayer) => (

@@ -8,6 +8,7 @@ import {
   Box,
   Sparkles,
   Scroll,
+  BookMarked,
   ArrowLeft,
 } from "lucide-react";
 import { getTypeStyles } from "../utils/entityStyles";
@@ -32,12 +33,14 @@ export default function Atlas({
   const [activeTab, setActiveTab] = useState("origin");
   const [loadingVerses, setLoadingVerses] = useState(false);
   const [verses, setVerses] = useState([]);
+  const [visibleMentions, setVisibleMentions] = useState(50);
 
   // RESET STATE when selectedEntity changes
   React.useEffect(() => {
     if (selectedEntity) {
       setActiveTab("origin");
       setVerses([]);
+      setVisibleMentions(50);
       setLoadingVerses(false);
     }
   }, [selectedEntity]);
@@ -82,7 +85,15 @@ export default function Atlas({
       icon: Box,
       color: "text-amber-500",
       bg: "bg-amber-50",
-      filter: (e) => e.type === "artifact",
+      filter: (e) => e.type === "artifact" || e.type === "object",
+    },
+    {
+      id: "term",
+      label: "Termos & Grupos",
+      icon: BookMarked,
+      color: "text-cyan-600",
+      bg: "bg-cyan-50",
+      filter: (e) => e.type === "term" || e.type === "group",
     },
   ];
 
@@ -303,6 +314,7 @@ export default function Atlas({
             }`}
             onClick={() => {
               setActiveTab("mentions");
+              setVisibleMentions(50);
               setLoadingVerses(true);
               const term =
                 selectedEntity.search_term ||
@@ -353,13 +365,13 @@ export default function Atlas({
             ) : (
               <div className="space-y-3 lg:grid lg:grid-cols-2 lg:gap-4 lg:space-y-0">
                 {verses.length === 0 && (
-                  <p className="text-slate-400 italic text-center p-4">
+                  <p className="text-slate-400 italic text-center p-4 lg:col-span-2">
                     Nenhuma menção encontrada.
                   </p>
                 )}
-                {verses.map((verse, idx) => (
+                {verses.slice(0, visibleMentions).map((verse, idx) => (
                   <button
-                    key={idx}
+                    key={`${verse.book.id}-${verse.chapter}-${verse.number}-${idx}`}
                     onClick={() =>
                       goToBibleReference(
                         `${verse.book.name} ${verse.chapter}:${verse.number}`
@@ -375,6 +387,16 @@ export default function Atlas({
                     </span>
                   </button>
                 ))}
+                {verses.length > visibleMentions && (
+                  <div className="pt-2 lg:col-span-2 flex justify-center">
+                    <button
+                      onClick={() => setVisibleMentions((n) => n + 50)}
+                      className="px-6 py-3 rounded-full bg-amber-50 border border-amber-200 text-amber-800 text-xs font-bold hover:bg-amber-100 transition-colors lg:cursor-pointer"
+                    >
+                      Mostrar mais ({verses.length - visibleMentions} restantes)
+                    </button>
+                  </div>
+                )}
               </div>
             )}
           </div>

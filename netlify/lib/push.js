@@ -5,6 +5,12 @@ import { initializeApp, cert, getApps } from "firebase-admin/app";
 import { getMessaging } from "firebase-admin/messaging";
 import { getFirestore } from "firebase-admin/firestore";
 
+const CODIGOS_TOKEN_MORTO = [
+  "registration-token-not-registered",
+  "invalid-registration-token",
+  "mismatched-credential",
+];
+
 function iniciar() {
   if (!getApps().length) {
     const bruto = process.env.FIREBASE_SERVICE_ACCOUNT;
@@ -19,29 +25,44 @@ export function db() {
 }
 
 /**
- * Manda uma notificação para todos os aparelhos de um usuário.
- * Token morto nunca ressuscita: quando o FCM diz que não está mais registrado,
- * o documento é apagado na hora — senão a fila de erro cresce a cada execução.
- *
- * Devolve o placar do envio, que é o que o diagnóstico precisa ler.
+ * Processa itens com concorrência limitada para evitar estourar o timeout
+ * de funções agendadas sem sobrecarregar Firestore/FCM.
  */
-export async function enviarPara(uid, { title, body, data = {} }) {
+export async function executarEmLotes(itens, concorrencia, fn) {
+  const tamanho = Math.max(1, concorrencia);
+  for (let i = 0; i < itens.length; i += tamanho) {
+    const lote = itens.slice(i, i + tamanho);
+    await Promise.allSettled(lote.map(fn));
+  }
+}
+
+/**
+ * Manda uma notificação para todos os aparelhos de um usuário.
+ * Aceita `tokensPreLidos` para evitar leitura duplicada de pushTokens quando o
+ * chamador já consultou a subcoleção.
+ * Token morto nunca ressuscita: quando o FCM diz que o token é inválido ou não
+ * está mais registrado, o documento é apagado na hora.
+ */
+export async function enviarPara(
+  uid,
+  { title, body, data = {} },
+  tokensPreLidos = null
+) {
   iniciar();
   const banco = getFirestore();
-  const snap = await banco.collection(`users/${uid}/pushTokens`).get();
-  const tokens = snap.docs.map((d) => d.id);
+  let tokens = tokensPreLidos;
+  if (!Array.isArray(tokens)) {
+    const snap = await banco.collection(`users/${uid}/pushTokens`).get();
+    tokens = snap.docs.map((d) => d.id);
+  }
   if (tokens.length === 0) return { uid, tokens: 0, enviados: 0, erros: [] };
 
   const mensagens = getMessaging();
   const resultados = await Promise.all(
     tokens.map(async (token) => {
       try {
-        // SÓ `data`, nunca `notification`. Com o bloco `notification`, o
-        // navegador exibe o aviso sozinho E o nosso service worker exibe o
-        // dele: chegavam DUAS notificações iguais, uma com a logo e outra com
-        // o ícone genérico. Mandando só dados, quem desenha é apenas o
+        // SÓ `data`, nunca `notification`: quem desenha é apenas o
         // firebase-messaging-sw.js, uma vez, com o ícone do app.
-        // Todo valor de `data` tem de ser string — o FCM recusa o resto.
         const dados = { title, body };
         for (const [chave, valor] of Object.entries(data || {})) {
           dados[chave] = String(valor);
@@ -57,8 +78,11 @@ export async function enviarPara(uid, { title, body, data = {} }) {
         return { token, ok: true, id };
       } catch (err) {
         const codigo = err?.errorInfo?.code || err?.code || String(err);
-        if (codigo.includes("registration-token-not-registered")) {
-          await banco.doc(`users/${uid}/pushTokens/${token}`).delete();
+        if (CODIGOS_TOKEN_MORTO.some((c) => codigo.includes(c))) {
+          await banco
+            .doc(`users/${uid}/pushTokens/${token}`)
+            .delete()
+            .catch(() => {});
         }
         return { token, ok: false, codigo, detalhe: err?.message };
       }

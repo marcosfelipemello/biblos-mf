@@ -5,6 +5,7 @@ import {
   Quote,
   Calendar,
   HeartHandshake,
+  Sparkles,
   Check,
   AlertCircle,
   Loader2,
@@ -124,6 +125,36 @@ export default function NotificationModal({ isOpen, onClose, push }) {
               </div>
               <p className="text-[11px] text-slate-500 leading-relaxed mt-0.5">
                 Lembrete gentil se o seu plano de leitura ficar parado por 2 dias.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-start gap-3 p-2.5 rounded-2xl bg-slate-50 border border-slate-100">
+            <div className="w-8 h-8 rounded-xl bg-indigo-100 text-indigo-600 flex items-center justify-center shrink-0 mt-0.5">
+              <Sparkles size={16} />
+            </div>
+            <div className="flex-1">
+              <div className="flex items-center justify-between">
+                <h4 className="text-xs font-bold text-slate-800">Plano da Salvação</h4>
+                {isSubscribed && (
+                  <button
+                    onClick={() =>
+                      updatePreferences({ salvation: !preferences.salvation })
+                    }
+                    className={`w-7 h-4 rounded-full transition-colors relative ${
+                      preferences.salvation ? "bg-amber-500" : "bg-slate-300"
+                    }`}
+                  >
+                    <span
+                      className={`absolute top-0.5 w-3 h-3 rounded-full bg-white transition-transform ${
+                        preferences.salvation ? "left-3.5" : "left-0.5"
+                      }`}
+                    />
+                  </button>
+                )}
+              </div>
+              <p className="text-[11px] text-slate-500 leading-relaxed mt-0.5">
+                Lembrete diário às 19h enquanto o Plano da Salvação estiver em andamento.
               </p>
             </div>
           </div>

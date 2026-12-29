@@ -70,7 +70,6 @@ export default function SalvationPlan({
   startPlan,
   completeDay,
   uncompleteDay,
-  goToDay,
   resetPlan,
 }) {
   const [aberto, setAberto] = useState(null); // dia aberto (número) ou null
@@ -79,9 +78,10 @@ export default function SalvationPlan({
   const atual = state ? Math.min(state.currentDay || 1, P.days) : 1;
   const anonimo = !user || user.isAnonymous;
 
+  // Abrir um dia para espiar não sobrescreve `currentDay` no Firestore —
+  // `currentDay` só avança ao concluir/desfazer, preservando o lembrete das 19h.
   const abrir = (dia) => {
     setAberto(dia);
-    if (state && dia !== state.currentDay) goToDay(P.id, dia);
   };
 
   if (intro) return <Introducao onBack={() => setIntro(false)} />;
@@ -130,7 +130,7 @@ function Jornada({ state, feitos, atual, anonimo, onBack, onAbrir, onIntro, onCo
   const R = 52, C = 2 * Math.PI * R;
 
   return (
-    <div ref={scroller} className="fixed inset-0 lg:left-72 z-[100] overflow-y-auto lg:overflow-hidden bg-[#0b1026] text-white lg:flex lg:flex-row" data-lenis-prevent>
+    <div ref={scroller} className="fixed inset-0 lg:left-[var(--sidebar-w,18rem)] z-[100] overflow-y-auto lg:overflow-hidden bg-[#0b1026] text-white lg:flex lg:flex-row" data-lenis-prevent>
       {/* Céu */}
       <header className="relative overflow-hidden min-h-[92svh] lg:min-h-0 lg:w-[460px] lg:shrink-0 lg:h-full lg:overflow-y-auto flex flex-col lg:border-r lg:border-amber-900/40" style={{ "--ps-glow": "#fbbf24" }}>
         <div className="absolute inset-0 bg-gradient-to-b from-[#05071a] via-[#1e1b4b] to-[#78350f]" />
@@ -281,6 +281,8 @@ function Dia({ n, feito, anonimo, onBack, onIr, onConcluir, onDesfazer, goToBibl
   const principais = useMemo(() => parseReferencias(d.leituraPrincipal), [d]);
   const apoios = useMemo(() => parseReferencias(d.apoios), [d]);
   const [burst, setBurst] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [saveErr, setSaveErr] = useState(false);
   const scroller = useReveal([n]);
 
   useEffect(() => {
@@ -288,14 +290,24 @@ function Dia({ n, feito, anonimo, onBack, onIr, onConcluir, onDesfazer, goToBibl
   }, [n, scroller]);
 
   const concluir = async () => {
-    setBurst(true);
-    navigator.vibrate?.(30);
-    setTimeout(() => setBurst(false), 1600);
-    await onConcluir();
+    if (saving) return;
+    setSaving(true);
+    setSaveErr(false);
+    try {
+      await onConcluir();
+      setBurst(true);
+      navigator.vibrate?.(30);
+      setTimeout(() => setBurst(false), 1600);
+    } catch (err) {
+      console.error("Erro ao concluir dia do Plano da Salvação:", err);
+      setSaveErr(true);
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
-    <div ref={scroller} key={n} className="ps-sheet fixed inset-0 lg:left-72 z-[100] overflow-y-auto bg-[#faf7f2]" style={{ "--ps-accent": t.acento, "--ps-glow": t.luz }} data-lenis-prevent>
+    <div ref={scroller} key={n} className="ps-sheet fixed inset-0 lg:left-[var(--sidebar-w,18rem)] z-[100] overflow-y-auto bg-[#faf7f2]" style={{ "--ps-accent": t.acento, "--ps-glow": t.luz }} data-lenis-prevent>
       {burst && <Explosao />}
 
       {/* Céu do ato */}
@@ -386,12 +398,21 @@ function Dia({ n, feito, anonimo, onBack, onIr, onConcluir, onDesfazer, goToBibl
               ) : (
                 <button
                   onClick={concluir}
-                  disabled={anonimo}
+                  disabled={anonimo || saving}
                   className="w-full py-4 rounded-2xl text-white font-bold shadow-lg active:scale-95 transition disabled:opacity-50 lg:cursor-pointer"
                   style={{ background: `linear-gradient(90deg, ${t.ceu[1]}, ${t.acento})` }}
                 >
-                  {anonimo ? "Entre na sua conta para salvar" : "Concluir o dia · Amém"}
+                  {anonimo
+                    ? "Entre na sua conta para salvar"
+                    : saving
+                      ? "Salvando..."
+                      : "Concluir o dia · Amém"}
                 </button>
+              )}
+              {saveErr && (
+                <p className="text-xs font-bold text-red-600 text-center mt-2">
+                  Não foi possível salvar. Tente novamente.
+                </p>
               )}
               <div className="flex justify-between mt-4">
                 <button onClick={() => onIr(n - 1)} disabled={n <= 1} className="flex items-center gap-1 px-3 py-2 text-sm text-stone-500 disabled:opacity-30 lg:cursor-pointer">
@@ -482,7 +503,7 @@ function Explosao() {
 function Introducao({ onBack }) {
   const scroller = useReveal([]);
   return (
-    <div ref={scroller} className="ps-sheet fixed inset-0 lg:left-72 z-[100] overflow-y-auto bg-[#faf7f2]" data-lenis-prevent>
+    <div ref={scroller} className="ps-sheet fixed inset-0 lg:left-[var(--sidebar-w,18rem)] z-[100] overflow-y-auto bg-[#faf7f2]" data-lenis-prevent>
       <header className="relative overflow-hidden text-white bg-gradient-to-b from-[#05071a] via-[#1e1b4b] to-[#78350f]" style={{ "--ps-glow": "#fbbf24" }}>
         <div className="ps-stars" />
         <div className="ps-aurora" />

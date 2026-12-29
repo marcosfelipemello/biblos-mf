@@ -8,14 +8,33 @@ export default defineConfig({
     react(),
     VitePWA({
       registerType: "prompt",
-      includeAssets: [
-        "favicon.svg",
-        "favicon.ico",
-        "robots.txt",
-        "apple-touch-icon.png",
-      ],
+      includeAssets: ["favicon.svg", "apple-touch-icon.png"],
       workbox: {
         maximumFileSizeToCacheInBytes: 10485760, // 10 MB
+        // Não precachear o SW do FCM, a base de admin nem chunks sob demanda
+        // (hinários, 58 fases do casal, bible.json): eles ficam em runtimeCaching
+        // CacheFirst assim que o usuário abre cada seção.
+        globIgnores: [
+          "**/firebase-messaging-sw.js",
+          "**/assets/knowledgeBase-*.js",
+          "**/assets/harpaCristaData-*.js",
+          "**/assets/cantorCristaoData-*.js",
+          "**/assets/fase*.js",
+          "**/assets/bible-*.js",
+        ],
+        runtimeCaching: [
+          {
+            urlPattern: /\/assets\/(?:bible|harpaCristaData|cantorCristaoData|fase).*\.js$/,
+            handler: "CacheFirst",
+            options: {
+              cacheName: "biblos-content-chunks",
+              expiration: {
+                maxEntries: 80,
+                maxAgeSeconds: 60 * 60 * 24 * 60, // 60 dias
+              },
+            },
+          },
+        ],
       },
       manifest: {
         name: "Biblos MF",

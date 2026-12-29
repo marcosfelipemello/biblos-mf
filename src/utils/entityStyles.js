@@ -1,4 +1,13 @@
-import { User, Sparkles, MapPin, Box, Scroll, HelpCircle } from "lucide-react";
+import {
+  User,
+  Sparkles,
+  MapPin,
+  Box,
+  Scroll,
+  BookMarked,
+  Users,
+  HelpCircle,
+} from "lucide-react";
 
 export const getTypeStyles = (type) => {
   switch (type) {
@@ -19,6 +28,7 @@ export const getTypeStyles = (type) => {
         label: "Lugar",
       };
     case "artifact":
+    case "object":
       return {
         icon: Box,
         color: "text-amber-500",
@@ -42,6 +52,22 @@ export const getTypeStyles = (type) => {
         bg: "bg-rose-50",
         gradient: "from-rose-50 to-pink-50",
         label: "Parábola",
+      };
+    case "term":
+      return {
+        icon: BookMarked,
+        color: "text-cyan-600",
+        bg: "bg-cyan-50",
+        gradient: "from-cyan-50 to-sky-50",
+        label: "Termo",
+      };
+    case "group":
+      return {
+        icon: Users,
+        color: "text-indigo-500",
+        bg: "bg-indigo-50",
+        gradient: "from-indigo-50 to-violet-50",
+        label: "Grupo",
       };
     default:
       return {
