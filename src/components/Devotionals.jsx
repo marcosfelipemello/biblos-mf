@@ -34,9 +34,26 @@ export default function Devotionals({
   goToBibleReference,
   initialFeature = null,
   initialPlanId = null,
+  backHandlerRef,
 }) {
   const { loginWithGoogle } = useAuth();
   const [activeFeature, setActiveFeature] = useState(initialFeature); // 'journal', 'prayers', 'favorites', 'manna', 'plan'
+  const childBackRef = React.useRef(null);
+
+  React.useEffect(() => {
+    if (!backHandlerRef) return;
+    backHandlerRef.current = () => {
+      if (childBackRef.current?.()) return true;
+      if (activeFeature) {
+        setActiveFeature(null);
+        return true;
+      }
+      return false;
+    };
+    return () => {
+      if (backHandlerRef) backHandlerRef.current = null;
+    };
+  }, [backHandlerRef, activeFeature]);
 
   // Toggle Header Visibility based on active sub-view
   React.useEffect(() => {
@@ -81,6 +98,7 @@ export default function Devotionals({
         onBack={() => setActiveFeature(null)}
         goToBibleReference={goToBibleReference}
         initialPlanId={initialPlanId}
+        backHandlerRef={childBackRef}
       />
     );
 
@@ -710,11 +728,13 @@ function FavoritesView({ user, onBack, goToBibleReference }) {
                 key={h.id}
                 role="button"
                 tabIndex={0}
-                onClick={() => goToBibleReference?.(refStr)}
+                onClick={() =>
+                  goToBibleReference?.(refStr, { label: "Meus Favoritos" })
+                }
                 onKeyDown={(e) => {
                   if (e.key === "Enter" || e.key === " ") {
                     e.preventDefault();
-                    goToBibleReference?.(refStr);
+                    goToBibleReference?.(refStr, { label: "Meus Favoritos" });
                   }
                 }}
                 className="bg-amber-50/80 hover:bg-amber-50 p-4 rounded-2xl border border-amber-100 hover:border-amber-200 transition-all cursor-pointer flex flex-col justify-between"

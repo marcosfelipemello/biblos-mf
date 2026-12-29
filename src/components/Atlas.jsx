@@ -336,7 +336,11 @@ export default function Atlas({
           <div className="space-y-4 animate-in fade-in slide-in-from-bottom-2 duration-300">
             {selectedEntity.origin_ref ? (
               <button
-                onClick={() => goToBibleReference(selectedEntity.origin_ref)}
+                onClick={() =>
+                  goToBibleReference(selectedEntity.origin_ref, {
+                    label: selectedEntity.name || "Atlas Bíblico",
+                  })
+                }
                 className="w-full text-left bg-amber-50 p-6 rounded-2xl border border-amber-100 hover:bg-amber-100/50 transition-colors group"
               >
                 <div className="flex items-center gap-2 mb-3 text-amber-800">
@@ -374,7 +378,8 @@ export default function Atlas({
                     key={`${verse.book.id}-${verse.chapter}-${verse.number}-${idx}`}
                     onClick={() =>
                       goToBibleReference(
-                        `${verse.book.name} ${verse.chapter}:${verse.number}`
+                        `${verse.book.name} ${verse.chapter}:${verse.number}`,
+                        { label: selectedEntity.name || "Atlas Bíblico" }
                       )
                     }
                     className="w-full text-left bg-white p-5 rounded-2xl border border-slate-100 hover:border-amber-200 hover:shadow-md transition-all duration-300 group"

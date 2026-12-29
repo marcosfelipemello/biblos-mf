@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from "react";
 import { createPortal } from "react-dom";
 import {
+  ArrowLeft,
   ChevronLeft,
   ChevronRight,
   Book,
@@ -104,6 +105,8 @@ export default function BibleReader({
   lenis,
   isHeaderVisible = true,
   isActive = true,
+  returnContext = null,
+  onReturn = null,
 }) {
   const { user } = useAuth();
   const { getChapter, loading, error: chapterError } = useBibleApi();
@@ -407,6 +410,23 @@ export default function BibleReader({
           <span>{telaCheiaAtiva ? "Sair da tela cheia" : "Tela cheia"}</span>
         </button>
 
+        {/* BARRA DE RETORNO AO PLANO/ORIGEM (Desktop: sempre visível acima do cabeçalho, inclusive em tela cheia) */}
+        {returnContext && onReturn && (
+          <div
+            data-leitura-coluna
+            className="hidden lg:flex lg:items-center lg:justify-between lg:w-full lg:max-w-[70ch] lg:mb-5 shrink-0"
+          >
+            <button
+              type="button"
+              onClick={onReturn}
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-amber-50 hover:bg-amber-100 border border-amber-200/80 text-amber-900 text-xs font-bold transition-all active:scale-95 cursor-pointer shadow-sm"
+            >
+              <ArrowLeft size={15} className="text-amber-600" />
+              <span>Voltar para {returnContext.label}</span>
+            </button>
+          </div>
+        )}
+
         {/* DESKTOP READING HEADER - Only visible on lg: (>= 1024px) */}
         <div data-leitura-coluna data-leitura-cabecalho className="hidden lg:flex lg:items-center lg:justify-between lg:w-full lg:max-w-[70ch] lg:pb-6 lg:mb-8 lg:border-b lg:border-slate-100 shrink-0">
           <button
@@ -492,12 +512,22 @@ export default function BibleReader({
 
         {/* MINI HEADER - Book name only (visible when scrolled down, mobile/tablet only) */}
         <div
-          className={`sticky top-0 z-30 transition-all duration-500 ease-[cubic-bezier(0.32,0.72,0,1)] flex lg:hidden items-center justify-center bg-white/95 backdrop-blur-sm border-b border-slate-100/50 h-8 ${
+          className={`sticky top-0 z-30 transition-all duration-500 ease-[cubic-bezier(0.32,0.72,0,1)] flex lg:hidden items-center justify-center bg-white/95 backdrop-blur-sm border-b border-slate-100/50 h-9 px-3 ${
             !isHeaderVisible
               ? "translate-y-0 opacity-100"
               : "-translate-y-full opacity-0 pointer-events-none"
           }`}
         >
+          {returnContext && onReturn && (
+            <button
+              type="button"
+              onClick={onReturn}
+              className="absolute left-2 inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-50 border border-amber-200/80 text-amber-800 text-[11px] font-bold active:scale-95 transition-all"
+            >
+              <ArrowLeft size={12} />
+              <span>{returnContext.isPlan ? "Plano" : "Voltar"}</span>
+            </button>
+          )}
           <button
             onClick={() => setShowBookSelector(true)}
             className="px-3 py-0.5 rounded-full hover:bg-slate-50 transition-all"
@@ -507,6 +537,25 @@ export default function BibleReader({
             </span>
           </button>
         </div>
+
+        {/* BARRA DE RETORNO AO PLANO/ORIGEM (Mobile) */}
+        {returnContext && onReturn && (
+          <div className="lg:hidden px-4 mb-3">
+            <button
+              type="button"
+              onClick={onReturn}
+              className="w-full flex items-center justify-between gap-2 px-4 py-2.5 rounded-2xl bg-amber-50/90 hover:bg-amber-100 border border-amber-200/80 text-amber-900 text-xs font-bold active:scale-[0.98] transition-all shadow-sm"
+            >
+              <span className="inline-flex items-center gap-2 min-w-0">
+                <ArrowLeft size={15} className="text-amber-600 shrink-0" />
+                <span className="truncate">Voltar para {returnContext.label}</span>
+              </span>
+              <span className="text-[10px] uppercase tracking-wider text-amber-600 shrink-0">
+                {returnContext.isPlan ? "Concluir" : "Voltar"}
+              </span>
+            </button>
+          </div>
+        )}
 
       {/* CHAPTER/VERSE SELECTOR MODAL */}
       {showChapterSelector &&
@@ -720,16 +769,30 @@ export default function BibleReader({
               );
             })}
 
-            {!isLastChapter && (
-              <div className="pt-8 pb-4 flex justify-center">
-                <button
-                  onClick={handleNext}
-                  className="px-6 py-3 bg-slate-50 border border-slate-200 rounded-full text-slate-600 font-bold text-sm hover:bg-amber-50 hover:text-amber-600 hover:border-amber-200 transition-all cursor-pointer"
-                >
-                  Próximo Capítulo
-                </button>
+            {(returnContext && onReturn) || !isLastChapter ? (
+              <div className="pt-8 pb-4 flex flex-col sm:flex-row items-center justify-center gap-3">
+                {returnContext && onReturn && (
+                  <button
+                    type="button"
+                    onClick={onReturn}
+                    className="w-full sm:w-auto px-6 py-3.5 bg-slate-900 hover:bg-slate-800 text-white rounded-full font-bold text-sm shadow-lg shadow-slate-900/15 active:scale-95 transition-all flex items-center justify-center gap-2 cursor-pointer"
+                  >
+                    <ArrowLeft size={16} />
+                    <span>Voltar para {returnContext.label}</span>
+                  </button>
+                )}
+                {!isLastChapter && (
+                  <button
+                    type="button"
+                    onClick={handleNext}
+                    className="w-full sm:w-auto px-6 py-3.5 bg-slate-50 border border-slate-200 rounded-full text-slate-600 font-bold text-sm hover:bg-amber-50 hover:text-amber-600 hover:border-amber-200 transition-all flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    <span>Próximo Capítulo</span>
+                    <ChevronRight size={16} />
+                  </button>
+                )}
               </div>
-            )}
+            ) : null}
           </div>
         )}
       </div>

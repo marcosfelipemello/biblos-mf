@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from "react";
+import React, { useState, useMemo, useEffect, useRef } from "react";
 import {
   ArrowLeft,
   Calendar,
@@ -20,9 +20,27 @@ export default function ReadingPlans({
   onBack,
   goToBibleReference,
   initialPlanId = null,
+  backHandlerRef,
 }) {
   const [selectedId, setSelectedId] = useState(initialPlanId);
   const plans = useReadingPlan(user);
+  const childBackRef = useRef(null);
+
+  useEffect(() => {
+    if (!backHandlerRef) return;
+    backHandlerRef.current = () => {
+      if (childBackRef.current?.()) return true;
+      if (selectedId) {
+        setSelectedId(null);
+        return true;
+      }
+      onBack();
+      return true;
+    };
+    return () => {
+      if (backHandlerRef) backHandlerRef.current = null;
+    };
+  }, [backHandlerRef, selectedId, onBack]);
 
   if (selectedId === "casais") {
     return (
@@ -30,6 +48,7 @@ export default function ReadingPlans({
         user={user}
         onBack={() => setSelectedId(null)}
         goToBibleReference={goToBibleReference}
+        backHandlerRef={childBackRef}
       />
     );
   }
@@ -41,6 +60,7 @@ export default function ReadingPlans({
         state={plans.progress[PLANO_SALVACAO.id]}
         onBack={() => setSelectedId(null)}
         goToBibleReference={goToBibleReference}
+        backHandlerRef={childBackRef}
         {...plans}
       />
     );
@@ -299,7 +319,12 @@ function PlanDetail({
           {today.readings.map((ref) => (
             <button
               key={ref}
-              onClick={() => goToBibleReference(ref)}
+              onClick={() =>
+                goToBibleReference(ref, {
+                  label: `${plan.title} · Dia ${day}`,
+                  isPlan: true,
+                })
+              }
               className="w-full bg-white p-4 rounded-2xl border border-slate-100 shadow-sm flex items-center gap-3 hover:border-amber-200 hover:shadow-md transition-all group text-left active:scale-[0.98] lg:cursor-pointer"
             >
               <BookOpen

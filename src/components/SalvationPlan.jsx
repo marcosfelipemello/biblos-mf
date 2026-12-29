@@ -67,6 +67,7 @@ export default function SalvationPlan({
   state,
   onBack,
   goToBibleReference,
+  backHandlerRef,
   startPlan,
   completeDay,
   uncompleteDay,
@@ -74,6 +75,25 @@ export default function SalvationPlan({
 }) {
   const [aberto, setAberto] = useState(null); // dia aberto (número) ou null
   const [intro, setIntro] = useState(false);
+
+  useEffect(() => {
+    if (!backHandlerRef) return;
+    backHandlerRef.current = () => {
+      if (intro) {
+        setIntro(false);
+        return true;
+      }
+      if (aberto) {
+        setAberto(null);
+        return true;
+      }
+      onBack();
+      return true;
+    };
+    return () => {
+      if (backHandlerRef) backHandlerRef.current = null;
+    };
+  }, [backHandlerRef, intro, aberto, onBack]);
   const feitos = useMemo(() => new Set(state?.completedDays || []), [state]);
   const atual = state ? Math.min(state.currentDay || 1, P.days) : 1;
   const anonimo = !user || user.isAnonymous;
@@ -341,7 +361,17 @@ function Dia({ n, feito, anonimo, onBack, onIr, onConcluir, onDesfazer, goToBibl
               <h2 className="ps-display text-2xl lg:text-3xl font-bold text-stone-800 mt-1">{d.leituraPrincipal}</h2>
               <div className="mt-4 space-y-5">
                 {principais.map((r, i) => (
-                  <Passagem key={i} r={r} varios={principais.length > 1} onAbrir={() => goToBibleReference(r.ref)} />
+                  <Passagem
+                    key={i}
+                    r={r}
+                    varios={principais.length > 1}
+                    onAbrir={() =>
+                      goToBibleReference(r.ref, {
+                        label: `Plano da Salvação · Dia ${n}`,
+                        isPlan: true,
+                      })
+                    }
+                  />
                 ))}
               </div>
             </section>
@@ -354,7 +384,12 @@ function Dia({ n, feito, anonimo, onBack, onIr, onConcluir, onDesfazer, goToBibl
                   {apoios.map((r, i) => (
                     <button
                       key={i}
-                      onClick={() => goToBibleReference(r.ref)}
+                      onClick={() =>
+                        goToBibleReference(r.ref, {
+                          label: `Plano da Salvação · Dia ${n}`,
+                          isPlan: true,
+                        })
+                      }
                       className="px-3 py-1.5 rounded-full bg-white border border-stone-200 text-sm text-stone-700 hover:border-[var(--ps-accent)] hover:text-[var(--ps-accent)] transition active:scale-95 lg:cursor-pointer"
                     >
                       {rotulo(r)}

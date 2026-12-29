@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useRef } from "react";
+import React, { useState, useMemo, useRef, useEffect, useCallback } from "react";
 import { ChevronLeft, Search, Music, BookOpen } from "lucide-react";
 
 // Os dois hinários somam ~880 KB. Ficam fora do bundle principal e são
@@ -18,7 +18,7 @@ const HYMNBOOKS = {
   },
 };
 
-export default function Hymnal({ isHeaderVisible = true }) {
+export default function Hymnal({ isHeaderVisible = true, backHandlerRef }) {
   // 'grid' | 'index' | 'reading'
   const [screen, setScreen] = useState("grid");
   const [selectedHymnbook, setSelectedHymnbook] = useState(null); // 'harpa' | 'cantor'
@@ -72,7 +72,7 @@ export default function Hymnal({ isHeaderVisible = true }) {
     setScreen("reading");
   };
 
-  const goBack = () => {
+  const goBack = useCallback(() => {
     if (screen === "reading") {
       setSelectedHymn(null);
       setScreen("index");
@@ -85,7 +85,21 @@ export default function Hymnal({ isHeaderVisible = true }) {
       setLoadingHymns(false);
       setScreen("grid");
     }
-  };
+  }, [screen]);
+
+  useEffect(() => {
+    if (!backHandlerRef) return;
+    backHandlerRef.current = () => {
+      if (screen === "reading" || screen === "index") {
+        goBack();
+        return true;
+      }
+      return false;
+    };
+    return () => {
+      if (backHandlerRef) backHandlerRef.current = null;
+    };
+  }, [backHandlerRef, screen, goBack]);
 
   // ======== GRID SCREEN ========
   if (screen === "grid") {

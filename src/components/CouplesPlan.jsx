@@ -31,7 +31,12 @@ import { useJournal } from "../hooks/useJournal";
 /** Como chamar a outra pessoa: o plano roda para noivos e para casados. */
 const par = (track) => (track === "noivos" ? "noivo(a)" : "cônjuge");
 
-export default function CouplesPlan({ user, onBack, goToBibleReference }) {
+export default function CouplesPlan({
+  user,
+  onBack,
+  goToBibleReference,
+  backHandlerRef,
+}) {
   const c = useCouple(user);
   const total = totalDays();
   // O dia da tela é o de quem está lendo (`myDay`), não o do casal: os dois
@@ -99,6 +104,7 @@ export default function CouplesPlan({ user, onBack, goToBibleReference }) {
       total={total}
       onBack={onBack}
       goToBibleReference={goToBibleReference}
+      backHandlerRef={backHandlerRef}
       {...c}
     />
   );
@@ -250,6 +256,7 @@ function DayView({
   couple,
   onBack,
   goToBibleReference,
+  backHandlerRef,
   completeDay,
   uncompleteDay,
   goToDay,
@@ -272,6 +279,21 @@ function DayView({
   const [verRoteiro, setVerRoteiro] = useState(false);
   const { addPrayer } = usePrayers(user);
   const { addEntry } = useJournal(user);
+
+  useEffect(() => {
+    if (!backHandlerRef) return;
+    backHandlerRef.current = () => {
+      if (verRoteiro) {
+        setVerRoteiro(false);
+        return true;
+      }
+      onBack();
+      return true;
+    };
+    return () => {
+      if (backHandlerRef) backHandlerRef.current = null;
+    };
+  }, [backHandlerRef, verRoteiro, onBack]);
 
   // Devocional e oração começam fechados para não entregar a interpretação
   // antes da leitura. A chave inclui o dia, então virar o dia fecha tudo de
@@ -481,7 +503,12 @@ function DayView({
               {hoje.readings.map((ref) => (
                 <button
                   key={ref}
-                  onClick={() => goToBibleReference(ref)}
+                  onClick={() =>
+                    goToBibleReference(ref, {
+                      label: `Plano para Casais · Dia ${day}`,
+                      isPlan: true,
+                    })
+                  }
                   className="w-full bg-white p-4 rounded-2xl border border-slate-100 shadow-sm flex items-center gap-3 hover:border-amber-200 hover:shadow-md transition-all group text-left active:scale-[0.98] lg:cursor-pointer"
                 >
                   <span className="font-serif font-bold text-slate-700 flex-1 lg:text-lg">

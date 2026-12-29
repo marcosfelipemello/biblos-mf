@@ -72,6 +72,11 @@ export default function Dashboard() {
 
   const [selectedEntity, setSelectedEntity] = useState(null);
   const [previousView, setPreviousView] = useState(null);
+  // Guarda de onde o usuário veio ao abrir a Bíblia (ex.: Plano para Casais · Dia 4)
+  // para oferecer botão de retorno na leitura e fazer o "Voltar" retornar ao plano.
+  const [bibleReturn, setBibleReturn] = useState(null);
+  const devotionalsBackRef = useRef(null);
+  const hymnalBackRef = useRef(null);
 
   // Limpa query string após consumir o destino inicial da notificação
   useEffect(() => {
@@ -234,11 +239,21 @@ export default function Dashboard() {
   const [viewAnterior, setViewAnterior] = useState(view);
   if (view !== viewAnterior) {
     setViewAnterior(view);
+    setIsNavVisible(true);
     if (view !== "devotionals") {
       setIsHeaderVisible(true);
-      setIsNavVisible(true);
     }
   }
+
+  const returnFromBible = useCallback(() => {
+    if (!bibleReturn) {
+      setView("neutral");
+      return;
+    }
+    const target = bibleReturn.view;
+    setBibleReturn(null);
+    setView(target);
+  }, [bibleReturn]);
 
   const goBack = useCallback(() => {
     if (view === "details") {
@@ -254,6 +269,12 @@ export default function Dashboard() {
 
       setSelectedEntity(null);
       setPreviousView(null);
+    } else if (view === "bible" && bibleReturn) {
+      returnFromBible();
+    } else if (view === "devotionals" && devotionalsBackRef.current?.()) {
+      return;
+    } else if (view === "hymnal" && hymnalBackRef.current?.()) {
+      return;
     } else if (view === "admin") {
       setView("neutral");
     } else if (view === "results") {
@@ -263,7 +284,7 @@ export default function Dashboard() {
     } else {
       setView("neutral");
     }
-  }, [view, previousView, searchTerm, categoryFilter]);
+  }, [view, previousView, searchTerm, categoryFilter, bibleReturn, returnFromBible]);
 
   const goBackRef = useRef(goBack);
   useEffect(() => {
@@ -345,7 +366,7 @@ export default function Dashboard() {
 
   // --- RESTORED LOGIC ---
 
-  const goToBibleReference = (refString) => {
+  const goToBibleReference = useCallback((refString, returnMeta = null) => {
     if (!refString) return;
     try {
       const lastSpaceIndex = refString.lastIndexOf(" ");
@@ -355,11 +376,21 @@ export default function Dashboard() {
       const numberPart = refString.substring(lastSpaceIndex + 1).trim();
 
       const [chapterStr, verseStr] = numberPart.split(":");
-      const chapter = parseInt(chapterStr);
-      const verse = verseStr ? parseInt(verseStr) : null;
+      const chapter = parseInt(chapterStr, 10);
+      const verse = verseStr ? parseInt(verseStr, 10) : null;
 
       const canonicalBook = canonicalBookName(bookPart);
       if (canonicalBook && chapter) {
+        const originView = viewRef.current;
+        if (originView && originView !== "bible" && originView !== "neutral") {
+          setBibleReturn({
+            view: originView,
+            label:
+              returnMeta?.label ||
+              (originView === "devotionals" ? "Voltar ao plano" : "Atlas Bíblico"),
+            isPlan: Boolean(returnMeta?.isPlan),
+          });
+        }
         setReaderBook(canonicalBook);
         setReaderChapter(chapter);
         if (verse) setTargetVerse(verse);
@@ -368,7 +399,7 @@ export default function Dashboard() {
     } catch (e) {
       console.error("Failed to parse reference:", refString, e);
     }
-  };
+  }, []);
 
   const results = useMemo(() => {
     if (searchTerm.length >= 2) {
@@ -499,7 +530,10 @@ export default function Dashboard() {
           </button>
           {/* Brand Logo */}
           <button
-            onClick={() => setView("neutral")}
+            onClick={() => {
+              setBibleReturn(null);
+              setView("neutral");
+            }}
             className="flex items-center gap-3 mb-8 px-2 group text-left w-full transition-transform active:scale-95 cursor-pointer"
             data-testid="nav-home-brand"
           >
@@ -519,7 +553,10 @@ export default function Dashboard() {
           {/* Navigation Links */}
           <nav className="space-y-1.5" aria-label="Navegação Principal">
             <button
-              onClick={() => setView("neutral")}
+              onClick={() => {
+                setBibleReturn(null);
+                setView("neutral");
+              }}
               className={`w-full flex items-center gap-3.5 px-4 py-3 rounded-2xl text-sm font-semibold transition-all duration-200 group text-left ${
                 isNeutral
                   ? "bg-amber-500 text-white shadow-md shadow-amber-500/20 font-bold"
@@ -532,7 +569,10 @@ export default function Dashboard() {
             </button>
 
             <button
-              onClick={() => setView("bible")}
+              onClick={() => {
+                setBibleReturn(null);
+                setView("bible");
+              }}
               className={`w-full flex items-center gap-3.5 px-4 py-3 rounded-2xl text-sm font-semibold transition-all duration-200 group text-left ${
                 isBibleView
                   ? "bg-amber-500 text-white shadow-md shadow-amber-500/20 font-bold"
@@ -554,7 +594,10 @@ export default function Dashboard() {
             </button>
 
             <button
-              onClick={() => setView("hymnal")}
+              onClick={() => {
+                setBibleReturn(null);
+                setView("hymnal");
+              }}
               className={`w-full flex items-center gap-3.5 px-4 py-3 rounded-2xl text-sm font-semibold transition-all duration-200 group text-left ${
                 isHymnalView
                   ? "bg-amber-500 text-white shadow-md shadow-amber-500/20 font-bold"
@@ -568,6 +611,7 @@ export default function Dashboard() {
 
             <button
               onClick={() => {
+                setBibleReturn(null);
                 if (view !== "atlas" && view !== "results" && view !== "details")
                   setView("atlas");
               }}
@@ -584,6 +628,7 @@ export default function Dashboard() {
 
             <button
               onClick={() => {
+                setBibleReturn(null);
                 setDevotionalIntent({ feature: null, planId: null });
                 if (view === "devotionals") {
                   setDevotionalsKey((prev) => prev + 1);
@@ -1004,6 +1049,8 @@ export default function Dashboard() {
             lenis={bibleLenis}
             isHeaderVisible={isHeaderVisible}
             isActive={isBibleView}
+            returnContext={bibleReturn}
+            onReturn={returnFromBible}
           />
         </div>
       </main>
@@ -1025,6 +1072,7 @@ export default function Dashboard() {
             goToBibleReference={goToBibleReference}
             initialFeature={devotionalIntent.feature}
             initialPlanId={devotionalIntent.planId}
+            backHandlerRef={devotionalsBackRef}
           />
         </div>
       </main>
@@ -1037,7 +1085,10 @@ export default function Dashboard() {
         }`}
       >
         <div className="pb-32 lg:pb-12">
-          <Hymnal isHeaderVisible={isHeaderVisible} />
+          <Hymnal
+            isHeaderVisible={isHeaderVisible}
+            backHandlerRef={hymnalBackRef}
+          />
         </div>
       </main>
 
@@ -1056,7 +1107,10 @@ export default function Dashboard() {
           }`}
         >
           <button
-            onClick={() => setView("bible")}
+            onClick={() => {
+              setBibleReturn(null);
+              setView("bible");
+            }}
             className={`flex flex-col items-center gap-1 p-2 rounded-2xl transition-all duration-300 w-20 active:scale-95 ${
               isBibleView
                 ? "text-amber-600 bg-amber-50"
@@ -1070,7 +1124,10 @@ export default function Dashboard() {
           </button>
 
           <button
-            onClick={() => setView("hymnal")}
+            onClick={() => {
+              setBibleReturn(null);
+              setView("hymnal");
+            }}
             className={`flex flex-col items-center gap-1 p-2 rounded-2xl transition-all duration-300 w-20 active:scale-95 ${
               isHymnalView
                 ? "text-amber-600 bg-amber-50"
@@ -1085,6 +1142,7 @@ export default function Dashboard() {
 
           <button
             onClick={() => {
+              setBibleReturn(null);
               if (view !== "atlas" && view !== "results" && view !== "details")
                 setView("atlas");
             }}
@@ -1102,6 +1160,7 @@ export default function Dashboard() {
 
           <button
             onClick={() => {
+              setBibleReturn(null);
               setDevotionalIntent({ feature: null, planId: null });
               if (view === "devotionals") {
                 // Force reset if already on this tab
