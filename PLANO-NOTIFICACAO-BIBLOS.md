@@ -283,11 +283,23 @@ e um aviso instantâneo quando o cônjuge conclui o dia.
   dias podia chamar a função dez vezes, um dia por chamada, e metralhar o celular do par — a chave
   `lastPar` sozinha não barra, porque muda a cada dia.
 
-**Pendências deixadas de propósito:**
+**Pendências deixadas de propósito (11/09/2026):**
 - `netlify/functions/push-teste.js` continua no ar, protegido por segredo (`PUSH_TEST_SECRET`).
-  É o único jeito de disparar as rotinas sem esperar o horário. Apagar quando os três horários
-  tiverem rodado sozinhos pelo menos uma vez.
+  É o único jeito de disparar as rotinas sem esperar o horário.
 - A entrega do **plano parado** nunca foi provada: ninguém no banco tinha plano parado há 2 dias.
-- Fora deste plano: `GROQ_API_KEY` não está configurada no Netlify (o chat do app responde 500), e
-  os ícones do PWA (`pwa-192x192.png`, `pwa-512x512.png`, `apple-touch-icon.png`) prometidos no
-  `vite.config.js` não existem — o que afeta o ícone da notificação no Android.
+- Fora deste plano: `GROQ_API_KEY` precisa estar configurada no Netlify para o `/api/chat` responder.
+
+---
+
+## Atualização — Auditoria e Blindagem (29/12/2026)
+
+- **Regras do Firestore (`firestore.rules`) publicadas em produção** (`banco-de-dados---dho`), incluindo bloqueio de contas anônimas em coleções privadas/casais, `allow get` vs `allow list` em `couples` e validação em `update` de diário e orações.
+- **Plano da Salvação (`salvacao-do-dia.js`):** cron ativo às 19h BRT (`0 22 * * *`), toggle próprio (`salvation`) no `NotificationModal` e suporte em `push-teste.js` (`job: "salvacao-do-dia"`).
+- **Concorrência e anti-spam corrigidos:**
+  - Eliminado o *Lost Update* de `...notif` nos 4 crons e em `avisar-par.js` (cada job agora grava apenas a própria chave `last*`).
+  - `avisar-par.js` usa `runTransaction` antes do envio ao FCM (cooldown de 60s + janela de 30 chaves em `lastParKeys`) e validação estrita de `coupleId`/`dia`.
+  - Crons passam os tokens já lidos para `enviarPara` (fim da leitura duplicada) e rodam em lotes concorrentes de 10 usuários; `push.js` limpa também `invalid-registration-token` e `mismatched-credential`.
+- **Cliente Web Push e Service Worker:**
+  - `usePush.js` isola o token local por UID (`biblos_push_token:${uid}`), valida sua existência no Firestore, corrige `removeListener` em Safari legado e escuta mensagens em primeiro plano (`onMessage`).
+  - `public/firebase-messaging-sw.js` retorna a Promise de `showNotification` e direciona cliques para `/?destino=...` (Pão Diário, Plano de Casal, Plano da Salvação e planos individuais).
+  - Ícones PWA (`pwa-192x192.png`, `pwa-512x512.png`, `apple-touch-icon.png`) presentes em `public/` e precacheados pelo Workbox.
